@@ -11,4 +11,10 @@ apps/family-web/node_modules/
 apps/family-web/.next/
 *.zip
 .gradle-runtime/
+apps/mother-android/local.properties
+apps/mother-android/.gradle/
+apps/mother-android/.kotlin/
+apps/mother-android/build/
+apps/mother-android/app/build/
+*.hprof
 

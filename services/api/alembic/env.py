@@ -1,8 +1,14 @@
 from logging.config import fileConfig
 import os
+from pathlib import Path
+import sys
 
 from alembic import context
 from sqlalchemy import engine_from_config, pool
+
+API_ROOT = str(Path(__file__).resolve().parents[1])
+if API_ROOT not in sys.path:
+    sys.path.insert(0, API_ROOT)
 
 from models import Base
 

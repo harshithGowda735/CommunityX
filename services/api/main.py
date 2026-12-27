@@ -2,6 +2,7 @@ import os
 from pathlib import Path
 
 import httpx
+import redis
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from dotenv import load_dotenv
@@ -36,10 +37,24 @@ async def versioned_health():
     except Exception:
         database_status = "unhealthy"
 
+    redis_status = "healthy"
+    try:
+        redis_url = os.environ.get("REDIS_URL", "redis://127.0.0.1:6379/0")
+        client = redis.Redis.from_url(
+            redis_url,
+            socket_connect_timeout=2,
+            socket_timeout=2,
+        )
+        if not client.ping():
+            redis_status = "unhealthy"
+        client.close()
+    except Exception:
+        redis_status = "unhealthy"
+
     return {
         "api": "healthy",
         "database": database_status,
-        "redis": "not_checked",
+        "redis": redis_status,
         "agent_brain": "not_checked",
     }
 
