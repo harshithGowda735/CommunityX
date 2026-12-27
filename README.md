@@ -1,4 +1,4 @@
-# Sakhie
+
 
 Sakhie is a care-first, voice-first Android companion for elderly mothers, with a
 consent-authorized family dashboard and an independently controlled backend.
