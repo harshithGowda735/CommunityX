@@ -1,0 +1,73 @@
+import os
+from pathlib import Path
+
+import httpx
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse
+from dotenv import load_dotenv
+from sqlalchemy import text
+
+from db import engine
+
+
+load_dotenv(Path(__file__).resolve().parents[2] / ".env")
+app = FastAPI(title="Sakhie Voice Backend")
+
+
+@app.get("/health")
+async def health():
+    return {
+        "status": "ok",
+        "dependencies": {
+            "api": "healthy",
+            "database": "not_checked",
+            "redis": "not_checked",
+            "agent_brain": "not_checked",
+        },
+    }
+
+
+@app.get("/api/v1/health")
+async def versioned_health():
+    database_status = "healthy"
+    try:
+        with engine.connect() as connection:
+            connection.execute(text("SELECT 1"))
+    except Exception:
+        database_status = "unhealthy"
+
+    return {
+        "api": "healthy",
+        "database": database_status,
+        "redis": "not_checked",
+        "agent_brain": "not_checked",
+    }
+
+
+@app.post("/api/v1/voice/start")
+async def start_voice(request: Request):
+    agent_id = os.environ.get("VOQALIZE_AGENT_ID")
+    secret_key = os.environ.get("VOQALIZE_SECRET_KEY")
+    if not agent_id or not secret_key:
+        raise HTTPException(
+            status_code=503,
+            detail="Voqalize session credentials are not configured",
+        )
+
+    body = await request.json()
+    init = body.get("init") or {}
+    async with httpx.AsyncClient(timeout=15) as client:
+        response = await client.post(
+            "https://signal.voqalize.com/api/v1/sessions.connect",
+            headers={
+                "Authorization": f"Bearer {secret_key}",
+                "Content-Type": "application/json",
+            },
+            json={
+                "agent_id": agent_id,
+                "init": init,
+            },
+        )
+
+    content = response.json()
+    return JSONResponse(status_code=response.status_code, content=content)

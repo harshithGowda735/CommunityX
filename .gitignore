@@ -1,0 +1,14 @@
+.venv/
+.env
+*.pyc
+__pycache__/
+.pytest_cache/
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+apps/family-web/node_modules/
+apps/family-web/.next/
+*.zip
+.gradle-runtime/
+
