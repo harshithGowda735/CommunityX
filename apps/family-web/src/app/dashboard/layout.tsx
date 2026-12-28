@@ -1,56 +1,155 @@
+"use client";
+
 import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useState } from "react";
 import {
   Activity,
   Bell,
   ContactRound,
+  LogOut,
+  Menu,
   MessageCircle,
-  Mic,
+  Radio,
   Settings,
   ShieldCheck,
   UserRound,
+  X,
 } from "lucide-react";
+import { AuthGate } from "@/components/AuthGate";
+import { FamilyProvider, useFamily } from "@/components/FamilyProvider";
 
 const links = [
   ["Overview", "/dashboard", Activity],
-  ["Connection", "/dashboard/connection", ContactRound],
-  ["Record", "/dashboard/record", Mic],
-  ["Voice notes", "/dashboard/voice-notes", MessageCircle],
   ["Reminders", "/dashboard/reminders", Bell],
-  ["Chats", "/dashboard/chats", MessageCircle],
   ["Activity", "/dashboard/activity", Activity],
-  ["Safety", "/dashboard/safety", ShieldCheck],
-  ["Settings", "/dashboard/settings", Settings],
+  ["Conversations", "/dashboard/chats", MessageCircle],
+  ["Safety centre", "/dashboard/safety", ShieldCheck],
+  ["Connection", "/dashboard/connection", ContactRound],
+  ["Consent & settings", "/dashboard/settings", Settings],
 ] as const;
 
-export default function DashboardLayout({ children }: { children: React.ReactNode }) {
+function DashboardShell({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
+  const { user, activeMotherName, liveStatus, lastUpdated, logout } = useFamily();
+  const [mobileOpen, setMobileOpen] = useState(false);
+
+  const statusColor =
+    liveStatus === "live"
+      ? "bg-[#2f7d4d]"
+      : liveStatus === "polling"
+      ? "bg-[#c98b2c]"
+      : "bg-[#9ca3af]";
+
+  const statusLabel =
+    liveStatus === "live"
+      ? "Live updates"
+      : liveStatus === "polling"
+      ? "Auto-refresh"
+      : liveStatus === "connecting"
+      ? "Connecting..."
+      : "Offline";
+
   return (
     <main className="min-h-screen bg-[#f7f4eb]">
-      <div className="mx-auto flex max-w-7xl gap-6 px-4 py-6">
-        <aside className="hidden w-64 shrink-0 rounded-3xl bg-[#315746] p-5 text-white md:block">
-          <div className="mb-8 flex items-center gap-3 px-2">
+      <div className="mx-auto flex max-w-7xl flex-col gap-5 px-4 py-5 md:flex-row">
+        {/* Mobile header */}
+        <div className="flex items-center justify-between rounded-2xl bg-[#315746] px-4 py-3 text-white md:hidden">
+          <div className="flex items-center gap-2.5">
+            <div className="grid size-8 place-items-center rounded-full bg-[#e9bb73] text-[#315746]">
+              <UserRound size={16} />
+            </div>
+            <span className="font-semibold">Sakhie Family</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setMobileOpen((v) => !v)}
+            aria-label="Toggle navigation"
+            className="rounded-lg p-1.5 hover:bg-white/10"
+          >
+            {mobileOpen ? <X size={20} /> : <Menu size={20} />}
+          </button>
+        </div>
+
+        {/* Sidebar */}
+        <aside
+          className={`${
+            mobileOpen ? "block" : "hidden"
+          } w-full shrink-0 rounded-3xl bg-[#315746] p-5 text-white md:block md:w-64`}
+        >
+          <div className="mb-7 hidden items-center gap-3 px-2 md:flex">
             <div className="grid size-10 place-items-center rounded-full bg-[#e9bb73] text-[#315746]">
               <UserRound size={20} />
             </div>
             <div>
               <p className="font-semibold">Sakhie Family</p>
-              <p className="text-xs text-white/70">Connected care</p>
+              <p className="text-xs text-white/75">
+                {activeMotherName ? `Care for ${activeMotherName}` : "Connected care"}
+              </p>
             </div>
           </div>
+
           <nav className="space-y-1">
-            {links.map(([label, href, Icon]) => (
-              <Link
-                key={href}
-                href={href}
-                className="flex items-center gap-3 rounded-xl px-3 py-3 text-sm text-white/80 hover:bg-white/10 hover:text-white"
-              >
-                <Icon size={18} />
-                {label}
-              </Link>
-            ))}
+            {links.map(([label, href, Icon]) => {
+              const active = pathname === href;
+              return (
+                <Link
+                  key={href}
+                  href={href}
+                  onClick={() => setMobileOpen(false)}
+                  className={`flex items-center gap-3 rounded-xl px-3 py-3 text-sm transition ${
+                    active
+                      ? "bg-white/15 font-semibold text-white"
+                      : "text-white/80 hover:bg-white/10 hover:text-white"
+                  }`}
+                >
+                  <Icon size={18} />
+                  {label}
+                </Link>
+              );
+            })}
           </nav>
+
+          {user && (
+            <div className="mt-8 space-y-3 border-t border-white/15 pt-4 text-xs text-white/80">
+              <div className="flex items-center gap-2 px-2">
+                <Radio size={14} />
+                <span className={`inline-block size-2 rounded-full ${statusColor}`} />
+                <span>{statusLabel}</span>
+              </div>
+              {lastUpdated && (
+                <p className="px-2 text-[11px] text-white/60">
+                  Updated {new Date(lastUpdated).toLocaleTimeString()}
+                </p>
+              )}
+              <div className="px-2 pt-1">
+                <p className="font-medium text-white">{user.display_name}</p>
+                <p className="capitalize text-white/65">{user.role} account</p>
+              </div>
+              <button
+                type="button"
+                onClick={logout}
+                className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm text-white/85 hover:bg-white/10"
+              >
+                <LogOut size={16} />
+                Sign out
+              </button>
+            </div>
+          )}
         </aside>
-        <section className="min-w-0 flex-1">{children}</section>
+
+        <section className="min-w-0 flex-1">
+          <AuthGate>{children}</AuthGate>
+        </section>
       </div>
     </main>
+  );
+}
+
+export default function DashboardLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <FamilyProvider>
+      <DashboardShell>{children}</DashboardShell>
+    </FamilyProvider>
   );
 }

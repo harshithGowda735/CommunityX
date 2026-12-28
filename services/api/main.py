@@ -4,15 +4,34 @@ from pathlib import Path
 import httpx
 import redis
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from dotenv import load_dotenv
 from sqlalchemy import text
 
 from db import engine
+from gate2_router import router as gate2_router
 
 
 load_dotenv(Path(__file__).resolve().parents[2] / ".env")
 app = FastAPI(title="Sakhie Voice Backend")
+
+allowed_origins = [
+    origin.strip()
+    for origin in os.environ.get(
+        "ALLOWED_ORIGINS",
+        "http://localhost:3000,http://127.0.0.1:3000",
+    ).split(",")
+    if origin.strip()
+]
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=allowed_origins,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+app.include_router(gate2_router)
 
 
 @app.get("/health")

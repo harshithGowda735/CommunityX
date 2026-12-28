@@ -83,4 +83,4 @@ Android:
 
 ## Verification status
 
-See [docs/status.md](docs/status.md).
+See [docs/status.md](docs/status.md), [docs/api.md](docs/api.md), [docs/reminders.md](docs/reminders.md), and [docs/consent-and-auth.md](docs/consent-and-auth.md).

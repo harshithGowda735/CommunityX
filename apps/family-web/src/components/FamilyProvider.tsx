@@ -1,0 +1,238 @@
+"use client";
+
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
+import { API_BASE_URL, ApiError, apiFetch, FamilyRelationship, User } from "@/lib/api";
+
+type LiveStatus = "connecting" | "live" | "polling" | "offline";
+
+type FamilyContextValue = {
+  user: User | null;
+  token: string | null;
+  loading: boolean;
+  relationships: FamilyRelationship[];
+  activeMotherId: string | null;
+  activeMotherName: string | null;
+  activeMotherTimezone: string;
+  setActiveMotherId: (id: string) => void;
+  liveStatus: LiveStatus;
+  lastEventTick: number;
+  lastUpdated: string | null;
+  refreshFamilies: () => Promise<void>;
+  login: (email: string, password: string) => Promise<void>;
+  register: (payload: {
+    display_name: string;
+    email: string;
+    password: string;
+    role: "son" | "mother";
+    timezone: string;
+  }) => Promise<void>;
+  logout: () => Promise<void>;
+};
+
+const FamilyContext = createContext<FamilyContextValue | null>(null);
+const TOKEN_KEY = "sakhie_auth_token";
+
+export function FamilyProvider({ children }: { children: React.ReactNode }) {
+  const [token, setToken] = useState<string | null>(null);
+  const [user, setUser] = useState<User | null>(null);
+  const [relationships, setRelationships] = useState<FamilyRelationship[]>([]);
+  const [activeMotherId, setActiveMotherId] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [liveStatus, setLiveStatus] = useState<LiveStatus>("offline");
+  const [lastEventTick, setLastEventTick] = useState(0);
+  const [lastUpdated, setLastUpdated] = useState<string | null>(null);
+
+  const loadSession = useCallback(async (authToken: string) => {
+    const me = await apiFetch<User>("/api/v1/auth/me", {}, authToken);
+    setUser(me);
+    const fams = await apiFetch<FamilyRelationship[]>("/api/v1/families", {}, authToken);
+    setRelationships(fams);
+    if (me.role === "mother") {
+      setActiveMotherId(me.id);
+    } else {
+      const accepted = fams.find((r) => r.status === "accepted");
+      setActiveMotherId((prev) => prev || accepted?.mother_id || null);
+    }
+    setLastUpdated(new Date().toISOString());
+  }, []);
+
+  useEffect(() => {
+    const id = setTimeout(() => {
+      const saved = typeof window !== "undefined" ? window.localStorage.getItem(TOKEN_KEY) : null;
+      if (!saved) {
+        setLoading(false);
+        return;
+      }
+      setToken(saved);
+      loadSession(saved)
+        .catch(() => {
+          window.localStorage.removeItem(TOKEN_KEY);
+          setToken(null);
+          setUser(null);
+        })
+        .finally(() => setLoading(false));
+    }, 0);
+    return () => clearTimeout(id);
+  }, [loadSession]);
+
+  const refreshFamilies = useCallback(async () => {
+    if (!token) return;
+    const fams = await apiFetch<FamilyRelationship[]>("/api/v1/families", {}, token);
+    setRelationships(fams);
+    if (user?.role === "son") {
+      const accepted = fams.find((r) => r.status === "accepted");
+      setActiveMotherId((prev) => prev || accepted?.mother_id || null);
+    }
+    setLastUpdated(new Date().toISOString());
+  }, [token, user]);
+
+  const login = useCallback(
+    async (email: string, password: string) => {
+      const res = await apiFetch<{ access_token: string }>("/api/v1/auth/login", {
+        method: "POST",
+        body: JSON.stringify({ email, password }),
+      });
+      window.localStorage.setItem(TOKEN_KEY, res.access_token);
+      setToken(res.access_token);
+      await loadSession(res.access_token);
+    },
+    [loadSession]
+  );
+
+  const register = useCallback(
+    async (payload: {
+      display_name: string;
+      email: string;
+      password: string;
+      role: "son" | "mother";
+      timezone: string;
+    }) => {
+      const res = await apiFetch<{ access_token: string }>("/api/v1/auth/register", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+      window.localStorage.setItem(TOKEN_KEY, res.access_token);
+      setToken(res.access_token);
+      await loadSession(res.access_token);
+    },
+    [loadSession]
+  );
+
+  const logout = useCallback(async () => {
+    if (token) {
+      try {
+        await apiFetch("/api/v1/auth/logout", { method: "POST" }, token);
+      } catch (e) {
+        if (!(e instanceof ApiError && e.status === 401)) {
+          // ignore network error on logout
+        }
+      }
+    }
+    window.localStorage.removeItem(TOKEN_KEY);
+    setToken(null);
+    setUser(null);
+    setRelationships([]);
+    setActiveMotherId(null);
+    setLiveStatus("offline");
+  }, [token]);
+
+  // Live SSE updates with polling fallback
+  useEffect(() => {
+    if (!token || !activeMotherId) {
+      const off = setTimeout(() => setLiveStatus("offline"), 0);
+      return () => clearTimeout(off);
+    }
+
+    let source: EventSource | null = null;
+    let pollTimer: ReturnType<typeof setInterval> | null = null;
+
+    const startPolling = () => {
+      if (pollTimer) return;
+      setLiveStatus("polling");
+      pollTimer = setInterval(() => {
+        setLastEventTick((t) => t + 1);
+        setLastUpdated(new Date().toISOString());
+      }, 15000);
+    };
+
+    const connTimer = setTimeout(() => setLiveStatus("connecting"), 0);
+    try {
+      source = new EventSource(
+        `${API_BASE_URL}/api/v1/events/stream?mother_id=${encodeURIComponent(
+          activeMotherId
+        )}&token=${encodeURIComponent(token)}`
+      );
+      source.onopen = () => {
+        setLiveStatus("live");
+        if (pollTimer) {
+          clearInterval(pollTimer);
+          pollTimer = null;
+        }
+      };
+      source.onmessage = () => {
+        setLastEventTick((t) => t + 1);
+        setLastUpdated(new Date().toISOString());
+      };
+      source.onerror = () => {
+        startPolling();
+      };
+    } catch {
+      startPolling();
+    }
+
+    return () => {
+      clearTimeout(connTimer);
+      source?.close();
+      if (pollTimer) clearInterval(pollTimer);
+    };
+  }, [token, activeMotherId]);
+
+  const activeRel = useMemo(
+    () => relationships.find((r) => r.mother_id === activeMotherId),
+    [relationships, activeMotherId]
+  );
+
+  const activeMotherName =
+    user?.role === "mother" ? user.display_name : activeRel?.mother_name || null;
+  const activeMotherTimezone =
+    user?.role === "mother"
+      ? user.timezone
+      : activeRel?.mother_timezone || "Asia/Kolkata";
+
+  return (
+    <FamilyContext.Provider
+      value={{
+        user,
+        token,
+        loading,
+        relationships,
+        activeMotherId,
+        activeMotherName,
+        activeMotherTimezone,
+        setActiveMotherId,
+        liveStatus,
+        lastEventTick,
+        lastUpdated,
+        refreshFamilies,
+        login,
+        register,
+        logout,
+      }}
+    >
+      {children}
+    </FamilyContext.Provider>
+  );
+}
+
+export function useFamily() {
+  const ctx = useContext(FamilyContext);
+  if (!ctx) throw new Error("useFamily must be used inside FamilyProvider");
+  return ctx;
+}

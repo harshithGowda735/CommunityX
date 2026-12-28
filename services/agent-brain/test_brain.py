@@ -8,7 +8,15 @@ from voqalize.conformance import (
     mint_voqalize_token,
 )
 
-from brain import SakhieBrain
+from brain import SakhieBrain, classify_reminder_response
+
+
+def test_classify_reminder_response():
+    assert classify_reminder_response("Yes I took it, done") == "reminder.acknowledged"
+    assert classify_reminder_response("Not yet, I haven't done it") == "reminder.not_completed"
+    assert classify_reminder_response("Please repeat that again") == "reminder.repeat_requested"
+    assert classify_reminder_response("I cannot do that today") == "reminder.unable_to_complete"
+    assert classify_reminder_response("How is the weather?") is None
 
 
 def test_brain_greeting():
