@@ -81,6 +81,16 @@ async def start_voice(request: Request):
             json={
                 "agent_id": agent_id,
                 "init": init,
+                "config": {
+                    "tts": {
+                        "voice": "aurivox-1/rohan",
+                        "language": "en-IN",
+                    },
+                    "stt": {
+                        "languageTag": "en-IN",
+                        "patience": 7,
+                    },
+                },
             },
         )
 

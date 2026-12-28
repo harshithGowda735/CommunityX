@@ -22,6 +22,7 @@ import com.voqalize.android.VoqalizeClient
 import com.voqalize.android.VoqalizeOptions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -105,13 +106,17 @@ class MainActivity : ComponentActivity() {
                         status.value = "Backend returned an empty session"
                         return@use
                     }
-                    voiceClient.connect(sessionJson, enableMic = true, enableCamera = false)
-                    isConnected.value = true
-                    status.value = "Connected (${voiceClient.sessionId ?: "active"})"
+                    withContext(Dispatchers.Main) {
+                        voiceClient.connect(sessionJson, enableMic = true, enableCamera = false)
+                        isConnected.value = true
+                        status.value = "Connected (${voiceClient.sessionId ?: "active"})"
+                    }
                 }
             } catch (error: Exception) {
-                isConnected.value = false
-                status.value = "Connection failed: ${error.message}"
+                withContext(Dispatchers.Main) {
+                    isConnected.value = false
+                    status.value = "Connection failed: ${error.message}"
+                }
             }
         }
     }
@@ -121,7 +126,7 @@ class MainActivity : ComponentActivity() {
         isConnected: androidx.compose.runtime.MutableState<Boolean>,
         voiceClient: VoqalizeClient
     ) {
-        lifecycleScope.launch(Dispatchers.IO) {
+        lifecycleScope.launch(Dispatchers.Main) {
             try {
                 status.value = "Ending call..."
                 voiceClient.disconnect()
