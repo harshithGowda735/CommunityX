@@ -656,6 +656,8 @@ private fun HomeScreen(
                     colors = ButtonDefaults.buttonColors(
                         containerColor = if (isConnected) SakhiePalette.AlertRed else SakhiePalette.Botanical,
                         contentColor = Color.White,
+                        disabledContainerColor = SakhiePalette.Botanical,
+                        disabledContentColor = Color.White,
                     ),
                 ) {
                     Text(
@@ -665,6 +667,7 @@ private fun HomeScreen(
                             caregiverName != null -> "Talk to\n$caregiverName"
                             else -> "Tap to\nTalk"
                         },
+                        color = Color.White,
                         textAlign = TextAlign.Center,
                         fontSize = 20.sp,
                         lineHeight = 25.sp,
