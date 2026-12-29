@@ -293,7 +293,11 @@ class MainActivity : ComponentActivity() {
 
                 reportActionStatus(token, actionId, "loading", "Starting on device")
                 val result = when (actionType) {
-                    "music.play" -> PlaybackExecutor.playQuery(this@MainActivity, args.optString("query", "Hanuman bhajan"))
+                    "music.play" -> PlaybackExecutor.playQuery(
+                        this@MainActivity,
+                        args.optString("query", "Hanuman bhajan"),
+                        args.optString("video_id").takeIf { it.isNotBlank() },
+                    )
                     "music.pause" -> withContext(Dispatchers.Main) { PlaybackExecutor.pause(this@MainActivity, playbackOut.value.label) }
                     "music.stop" -> withContext(Dispatchers.Main) { PlaybackExecutor.stop(this@MainActivity, playbackOut.value.label) }
                     else -> PlaybackState("failed", actionType, "Unsupported device action")

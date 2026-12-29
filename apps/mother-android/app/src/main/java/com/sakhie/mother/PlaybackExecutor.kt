@@ -50,10 +50,11 @@ object PlaybackExecutor {
         }
     }
 
-    suspend fun playQuery(context: Context, query: String): PlaybackState {
-        val videoId = withContext(Dispatchers.IO) {
-            resolveFirstYouTubeVideoId(query)
-        }
+    suspend fun playQuery(context: Context, query: String, preResolvedVideoId: String? = null): PlaybackState {
+        val videoId = preResolvedVideoId?.takeIf { it.length == 11 }
+            ?: withContext(Dispatchers.IO) {
+                resolveFirstYouTubeVideoId(query)
+            }
         return withContext(Dispatchers.Main) {
             try {
                 if (!videoId.isNullOrBlank()) {

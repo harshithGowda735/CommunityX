@@ -1,8 +1,10 @@
 import json
+import re
 import uuid
 from datetime import UTC, datetime
 from typing import Any, Literal
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, select
@@ -80,6 +82,31 @@ def _action_out(a: ActionExecution) -> dict[str, Any]:
     }
 
 
+_VIDEO_ID_RE = re.compile(r'"videoId":"([A-Za-z0-9_-]{11})"')
+
+
+def _resolve_youtube_video_id(query: str) -> str | None:
+    try:
+        r = httpx.get(
+            "https://www.youtube.com/results",
+            params={"search_query": query},
+            headers={
+                "User-Agent": (
+                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                    "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+                )
+            },
+            timeout=6,
+        )
+        if r.status_code == 200:
+            match = _VIDEO_ID_RE.search(r.text)
+            if match:
+                return match.group(1)
+    except Exception:
+        return None
+    return None
+
+
 @router.post("/propose", status_code=201)
 def propose_action(
     payload: ActionProposeRequest,
@@ -100,13 +127,18 @@ def propose_action(
         if existing is not None:
             return _action_out(existing)
 
-    # Validate music.play query argument
+    # Validate music.play query argument and resolve playable YouTube videoId server-side
     clean_args = dict(payload.arguments)
     if payload.action_type == "music.play":
         query = str(clean_args.get("query", "")).strip()
         if not query:
             raise HTTPException(status_code=400, detail="music.play requires a non-empty 'query' argument.")
         clean_args["query"] = query[:160]
+        if not clean_args.get("video_id"):
+            video_id = _resolve_youtube_video_id(clean_args["query"])
+            if video_id:
+                clean_args["video_id"] = video_id
+                clean_args["watch_url"] = f"https://www.youtube.com/watch?v={video_id}"
 
     needs_confirm = payload.action_type in CONSEQUENTIAL_ACTIONS
     now = datetime.now(UTC)

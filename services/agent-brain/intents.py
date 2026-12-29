@@ -71,9 +71,10 @@ def parse_everyday_intent(text: str, caregiver_name: str | None = None) -> Struc
     )
     if any(t in low for t in play_triggers):
         query = re.sub(
-            r"^(please\s+)?(play|put on|i want to listen to|listen to)\s+",
+            r"^.*?\b(play|put on|listen to)\s+(a|an|the|some)?\s*",
             "",
             cleaned,
+            count=1,
             flags=re.IGNORECASE,
         ).strip(" .?!")
         # Ambiguous generic request -> ask clarification
