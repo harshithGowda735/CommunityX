@@ -5,7 +5,7 @@ from typing import Any
 import httpx
 
 GROQ_API_URL = "https://api.groq.com/openai/v1/chat/completions"
-DEFAULT_GROQ_MODEL = "llama-3.3-70b-versatile"
+DEFAULT_GROQ_MODEL = "openai/gpt-oss-20b"
 
 SYSTEM_PROMPT = """You are a warm, calm, respectful voice assistant speaking to an elderly Indian mother on behalf of her {caregiver}.
 Understand ANY language she speaks (English, Kannada, Kanglish, Hindi, Hinglish, Tamil, Telugu, Malayalam, Marathi, etc.).
@@ -63,7 +63,7 @@ async def route_with_groq(
                 json={
                     "model": chosen_model,
                     "temperature": 0.1,
-                    "max_tokens": 220,
+                    "max_tokens": 700,
                     "response_format": {"type": "json_object"},
                     "messages": [
                         {"role": "system", "content": system},
