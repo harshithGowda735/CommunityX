@@ -48,7 +48,7 @@ class RegisterRequest(BaseModel):
     display_name: str = Field(min_length=1, max_length=100)
     email: str = Field(min_length=3, max_length=255)
     password: str = Field(min_length=8, max_length=128)
-    role: Literal["son", "mother"]
+    role: Literal["son", "daughter", "mother"]
     timezone: str = Field(default="Asia/Kolkata", max_length=64)
 
     @field_validator("email")
@@ -89,6 +89,26 @@ class AuthResponse(BaseModel):
     token_type: str = "bearer"
     expires_at: datetime
     user: UserOut
+
+
+class ProfileUpdateRequest(BaseModel):
+    display_name: str | None = Field(default=None, min_length=1, max_length=100)
+    role: Literal["son", "daughter"] | None = None
+    timezone: str | None = Field(default=None, max_length=64)
+
+    @field_validator("timezone")
+    @classmethod
+    def check_tz(cls, v: str | None) -> str | None:
+        return validate_timezone(v) if v is not None else None
+
+
+class PairingCodeCreateRequest(BaseModel):
+    mother_display_name: str = Field(default="Amma", min_length=1, max_length=100)
+
+
+class PairingQrRedeemRequest(BaseModel):
+    pairing_code: str = Field(min_length=8, max_length=128)
+    mother_display_name: str | None = Field(default=None, max_length=100)
 
 
 class PairRequest(BaseModel):

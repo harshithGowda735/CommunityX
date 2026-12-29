@@ -89,7 +89,10 @@ async def start_voice(request: Request):
         )
 
     body = await request.json()
-    init = body.get("init") or {}
+    init = dict(body.get("init") or {})
+    default_mother_id = os.environ.get("SAKHIE_DEFAULT_MOTHER_ID")
+    if default_mother_id and not init.get("mother_id"):
+        init["mother_id"] = default_mother_id
     async with httpx.AsyncClient(timeout=15) as client:
         response = await client.post(
             "https://signal.voqalize.com/api/v1/sessions.connect",

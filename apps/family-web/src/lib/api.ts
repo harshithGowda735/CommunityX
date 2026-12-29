@@ -4,7 +4,7 @@ export const API_BASE_URL = (
 
 export type User = {
   id: string;
-  role: "son" | "mother";
+  role: "son" | "daughter" | "mother";
   display_name: string;
   email: string | null;
   timezone: string;

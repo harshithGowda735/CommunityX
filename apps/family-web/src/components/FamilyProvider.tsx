@@ -30,8 +30,13 @@ type FamilyContextValue = {
     display_name: string;
     email: string;
     password: string;
-    role: "son" | "mother";
+    role: "son" | "daughter";
     timezone: string;
+  }) => Promise<void>;
+  updateProfile: (payload: {
+    display_name?: string;
+    role?: "son" | "daughter";
+    timezone?: string;
   }) => Promise<void>;
   logout: () => Promise<void>;
 };
@@ -86,7 +91,7 @@ export function FamilyProvider({ children }: { children: React.ReactNode }) {
     if (!token) return;
     const fams = await apiFetch<FamilyRelationship[]>("/api/v1/families", {}, token);
     setRelationships(fams);
-    if (user?.role === "son") {
+    if (user && (user.role === "son" || user.role === "daughter")) {
       const accepted = fams.find((r) => r.status === "accepted");
       setActiveMotherId((prev) => prev || accepted?.mother_id || null);
     }
@@ -111,7 +116,7 @@ export function FamilyProvider({ children }: { children: React.ReactNode }) {
       display_name: string;
       email: string;
       password: string;
-      role: "son" | "mother";
+      role: "son" | "daughter";
       timezone: string;
     }) => {
       const res = await apiFetch<{ access_token: string }>("/api/v1/auth/register", {
@@ -123,6 +128,27 @@ export function FamilyProvider({ children }: { children: React.ReactNode }) {
       await loadSession(res.access_token);
     },
     [loadSession]
+  );
+
+  const updateProfile = useCallback(
+    async (payload: {
+      display_name?: string;
+      role?: "son" | "daughter";
+      timezone?: string;
+    }) => {
+      if (!token) return;
+      const updated = await apiFetch<User>(
+        "/api/v1/auth/me",
+        {
+          method: "PATCH",
+          body: JSON.stringify(payload),
+        },
+        token
+      );
+      setUser(updated);
+      setLastUpdated(new Date().toISOString());
+    },
+    [token]
   );
 
   const logout = useCallback(async () => {
@@ -223,6 +249,7 @@ export function FamilyProvider({ children }: { children: React.ReactNode }) {
         refreshFamilies,
         login,
         register,
+        updateProfile,
         logout,
       }}
     >

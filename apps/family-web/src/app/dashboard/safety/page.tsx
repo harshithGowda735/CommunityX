@@ -109,7 +109,7 @@ export default function SafetyPage() {
                     {al.alert_type.replaceAll("_", " ")} • {formatInTimezone(al.created_at, activeMotherTimezone)}
                   </p>
                 </div>
-                {user?.role === "son" && !al.resolved_at && (
+                {(user?.role === "son" || user?.role === "daughter") && !al.resolved_at && (
                   <button
                     type="button"
                     onClick={() => resolveAlert(al.id)}

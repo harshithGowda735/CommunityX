@@ -1,5 +1,6 @@
 import asyncio
 import json
+import secrets
 import uuid
 from datetime import UTC, datetime, timedelta
 
@@ -18,6 +19,7 @@ from models import (
     ConversationMetadata,
     ConversationTurn,
     FamilyRelationship,
+    PairingCode,
     Reminder,
     ReminderEvent,
     SafetyAlert,
@@ -32,7 +34,10 @@ from schemas import (
     ConversationTurnCreate,
     ConversationTurnOut,
     LoginRequest,
+    PairingCodeCreateRequest,
+    PairingQrRedeemRequest,
     PairRequest,
+    ProfileUpdateRequest,
     RegisterRequest,
     RelationshipOut,
     ReminderCreate,
@@ -45,6 +50,7 @@ from schemas import (
     UserOut,
 )
 from security import (
+    CAREGIVER_ROLES,
     CONSENT_KEYS,
     _extract_bearer_token,
     create_auth_session,
@@ -232,13 +238,50 @@ def auth_me(user: User = Depends(get_current_user)):
     return _user_out(user)
 
 
+@router.patch("/auth/me", response_model=UserOut)
+def update_profile(
+    payload: ProfileUpdateRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    if payload.display_name is not None:
+        user.display_name = payload.display_name.strip()
+    if payload.role is not None:
+        if user.role not in CAREGIVER_ROLES:
+            raise HTTPException(status_code=403, detail="Only son or daughter accounts can update relationship role.")
+        user.role = payload.role
+    if payload.timezone is not None:
+        user.timezone = payload.timezone
+    record_audit(
+        db,
+        actor_id=user.id,
+        action="profile.updated",
+        resource_type="user",
+        resource_id=str(user.id),
+        details={"display_name": user.display_name, "role": user.role},
+    )
+    db.commit()
+    db.refresh(user)
+    # Notify any paired mother dashboards
+    rels = db.execute(
+        select(FamilyRelationship).where(FamilyRelationship.family_id == user.id)
+    ).scalars().all()
+    for rel in rels:
+        hub.publish(
+            str(rel.mother_id),
+            "caregiver.updated",
+            {"display_name": user.display_name, "role": user.role},
+        )
+    return _user_out(user)
+
+
 # ---------------------------------------------------------------------------
 # Family relationships & pairing
 # ---------------------------------------------------------------------------
 
 @router.get("/families", response_model=list[RelationshipOut])
 def list_families(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    if user.role == "son":
+    if user.role in CAREGIVER_ROLES:
         rows = db.execute(
             select(FamilyRelationship).where(FamilyRelationship.family_id == user.id)
         ).scalars().all()
@@ -249,14 +292,154 @@ def list_families(user: User = Depends(get_current_user), db: Session = Depends(
     return [_relationship_out(db, r) for r in rows]
 
 
+@router.post("/families/pairing-code", status_code=201)
+def create_pairing_code(
+    payload: PairingCodeCreateRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    if user.role not in CAREGIVER_ROLES:
+        raise HTTPException(status_code=403, detail="Only a son or daughter account may generate a pairing QR code.")
+    raw_code = f"SP-{secrets.token_urlsafe(12)}"
+    expires_at = datetime.now(UTC) + timedelta(minutes=15)
+    entry = PairingCode(
+        family_id=user.id,
+        code_hash=hash_token(raw_code),
+        mother_display_name=payload.mother_display_name.strip() or "Amma",
+        expires_at=expires_at,
+        created_at=datetime.now(UTC),
+    )
+    db.add(entry)
+    record_audit(
+        db,
+        actor_id=user.id,
+        action="family.pairing_code_created",
+        resource_type="pairing_code",
+        resource_id=str(entry.id),
+    )
+    db.commit()
+    return {
+        "pairing_code": raw_code,
+        "mother_display_name": entry.mother_display_name,
+        "caregiver_name": user.display_name,
+        "caregiver_role": user.role,
+        "expires_at": expires_at.isoformat(),
+    }
+
+
+@router.post("/families/pair-by-qr", status_code=201)
+def pair_by_qr(payload: PairingQrRedeemRequest, db: Session = Depends(get_db)):
+    code_hash = hash_token(payload.pairing_code.strip())
+    entry = db.execute(
+        select(PairingCode).where(PairingCode.code_hash == code_hash)
+    ).scalar_one_or_none()
+    if entry is None or entry.used_at is not None:
+        raise HTTPException(status_code=400, detail="Invalid or already-used QR pairing code.")
+    expires_at = _utc(entry.expires_at) or datetime.now(UTC)
+    if expires_at <= datetime.now(UTC):
+        raise HTTPException(status_code=400, detail="QR pairing code has expired. Please generate a new one.")
+
+    caregiver = db.get(User, entry.family_id)
+    if caregiver is None:
+        raise HTTPException(status_code=404, detail="Family account not found.")
+
+    mother_name = (payload.mother_display_name or entry.mother_display_name or "Amma").strip()
+    mother = User(
+        role="mother",
+        display_name=mother_name,
+        email=None,
+        password_hash=None,
+        timezone=caregiver.timezone or "Asia/Kolkata",
+        last_active_at=datetime.now(UTC),
+        created_at=datetime.now(UTC),
+    )
+    db.add(mother)
+    db.flush()
+    ensure_default_consents(db, mother.id)
+
+    rel = FamilyRelationship(
+        mother_id=mother.id,
+        family_id=caregiver.id,
+        status="accepted",
+        consent_revocable=True,
+        accepted_at=datetime.now(UTC),
+        created_at=datetime.now(UTC),
+    )
+    db.add(rel)
+    entry.used_at = datetime.now(UTC)
+    emit_activity(
+        db,
+        mother_id=mother.id,
+        event_type="family.pairing_accepted",
+        summary=f"{mother.display_name}'s phone paired with {caregiver.display_name} via QR code.",
+        consent_key="activity_sharing",
+    )
+    record_audit(
+        db,
+        actor_id=mother.id,
+        action="family.paired_by_qr",
+        resource_type="family_relationship",
+        resource_id=str(rel.id),
+        details={"caregiver_id": str(caregiver.id), "caregiver_name": caregiver.display_name},
+    )
+    token, token_expires = create_auth_session(db, mother)
+    hub.publish(
+        str(mother.id),
+        "family.pairing_accepted",
+        {"relationship_id": str(rel.id), "caregiver_name": caregiver.display_name},
+    )
+    return {
+        "access_token": token,
+        "token_type": "bearer",
+        "expires_at": token_expires.isoformat(),
+        "mother": _user_out(mother).model_dump(mode="json"),
+        "caregiver": {
+            "id": str(caregiver.id),
+            "display_name": caregiver.display_name,
+            "role": caregiver.role,
+        },
+        "relationship_id": str(rel.id),
+    }
+
+
+@router.get("/mothers/{mother_id}/caregiver")
+def get_primary_caregiver(
+    mother_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    require_mother_or_authorized_son(db, user, mother_id)
+    rel = db.execute(
+        select(FamilyRelationship)
+        .where(
+            FamilyRelationship.mother_id == mother_id,
+            FamilyRelationship.status == "accepted",
+        )
+        .order_by(desc(FamilyRelationship.accepted_at))
+        .limit(1)
+    ).scalar_one_or_none()
+    if rel is None:
+        return {"caregiver": None}
+    caregiver = db.get(User, rel.family_id)
+    if caregiver is None:
+        return {"caregiver": None}
+    return {
+        "caregiver": {
+            "id": str(caregiver.id),
+            "display_name": caregiver.display_name,
+            "role": caregiver.role,
+        }
+    }
+
+
 @router.post("/families/request", response_model=RelationshipOut, status_code=201)
 def request_pairing(
     payload: PairRequest,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    if user.role != "son":
-        raise HTTPException(status_code=403, detail="Only a son account may request pairing.")
+    if user.role not in CAREGIVER_ROLES:
+        raise HTTPException(status_code=403, detail="Only a son or daughter account may request pairing.")
     mother = db.execute(
         select(User).where(User.email == payload.mother_email.strip().lower(), User.role == "mother")
     ).scalar_one_or_none()

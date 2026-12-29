@@ -39,6 +39,23 @@ class ReminderBackendClient:
     def _headers(self) -> dict[str, str]:
         return {"Authorization": f"Bearer {self.token}", "Content-Type": "application/json"}
 
+    async def fetch_caregiver_name(self, mother_id: str) -> str | None:
+        if not self.enabled or not mother_id:
+            return None
+        try:
+            async with httpx.AsyncClient(timeout=5) as client:
+                r = await client.get(
+                    f"{self.base_url}/api/v1/mothers/{mother_id}/caregiver",
+                    headers=self._headers(),
+                )
+                if r.status_code == 200:
+                    cg = r.json().get("caregiver")
+                    if cg and cg.get("display_name"):
+                        return str(cg["display_name"])
+        except Exception:
+            return None
+        return None
+
     async def fetch_due_reminders(self, mother_id: str) -> list[dict[str, Any]]:
         if not self.enabled or not mother_id:
             return []
@@ -85,6 +102,7 @@ class SakhieBrain(Brain):
         super().__init__(*args, **kwargs)
         self.backend = ReminderBackendClient()
         self._active_reminder: dict[str, Any] | None = None
+        self._caregiver_name: str | None = None
 
     async def on_session_start(self, session):
         await session.configure(
@@ -95,30 +113,43 @@ class SakhieBrain(Brain):
         )
         init = getattr(session, "init", None) or {}
         mother_id = init.get("mother_id") if isinstance(init, dict) else None
+        if isinstance(init, dict) and init.get("caregiver_name"):
+            self._caregiver_name = str(init["caregiver_name"])
         if mother_id:
+            if not self._caregiver_name:
+                self._caregiver_name = await self.backend.fetch_caregiver_name(str(mother_id))
             due = await self.backend.fetch_due_reminders(str(mother_id))
             if due:
                 self._active_reminder = due[0]
                 await self.backend.emit_event(
                     str(due[0]["id"]),
                     "reminder.delivered",
-                    note="Delivered at session greeting by Sakhie voice brain",
+                    note=f"Delivered at session greeting on behalf of {self._caregiver_name or 'family'}",
                     idempotency_key=f"delivered:{due[0]['id']}:{getattr(session, 'session_id', uuid.uuid4())}",
                 )
 
     async def greet(self, session):
+        caller = self._caregiver_name
         if self._active_reminder:
             title = self._active_reminder.get("title", "your reminder")
             desc = self._active_reminder.get("description") or ""
             detail = f" {desc}" if desc else ""
+            if caller:
+                return (
+                    f"Namaskara Amma... This is {caller} calling to remind you: {title}.{detail} "
+                    "Please let me know when you have completed it, or ask me to repeat it."
+                )
             return (
                 f"Namaskara Amma... I have a gentle reminder for you: {title}.{detail} "
                 "Please let me know when you have completed it, or ask me to repeat it."
             )
+        if caller:
+            return f"Namaskara Amma... I am here with you for {caller}. How are you doing today?"
         return "Namaskara Amma... How are you doing today?"
 
     async def on_user_message(self, session, message):
         yield SpeechStart()
+        who = self._caregiver_name or "your family"
         if self._active_reminder:
             event_type = classify_reminder_response(message.text)
             if event_type:
@@ -131,15 +162,15 @@ class SakhieBrain(Brain):
                 )
                 if event_type == "reminder.repeat_requested":
                     desc = self._active_reminder.get("description") or ""
-                    yield SpeechChunk(f"Of course Amma... The reminder is: {title}. {desc}".strip())
+                    yield SpeechChunk(f"Of course Amma... The reminder from {who} is: {title}. {desc}".strip())
                 elif event_type == "reminder.acknowledged":
                     self._active_reminder = None
-                    yield SpeechChunk(f"Thank you Amma... I have noted that you completed {title}.")
+                    yield SpeechChunk(f"Thank you Amma... I will let {who} know that you completed {title}.")
                 elif event_type == "reminder.not_completed":
-                    yield SpeechChunk(f"That is completely okay Amma... I will let your family know you have not completed {title} yet.")
+                    yield SpeechChunk(f"That is completely okay Amma... I will gently let {who} know you have not completed {title} yet.")
                 elif event_type == "reminder.unable_to_complete":
                     self._active_reminder = None
-                    yield SpeechChunk(f"I understand Amma... I will gently inform your family that you cannot complete {title}.")
+                    yield SpeechChunk(f"I understand Amma... I will let {who} know that you cannot complete {title}.")
                 yield SpeechEnd()
                 return
 

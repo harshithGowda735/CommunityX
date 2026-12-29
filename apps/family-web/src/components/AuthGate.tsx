@@ -9,7 +9,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
   const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [role, setRole] = useState<"son" | "mother">("son");
+  const [role, setRole] = useState<"son" | "daughter">("son");
   const [timezone, setTimezone] = useState("Asia/Kolkata");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -75,15 +75,23 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-sm font-medium text-[#27372f]">Account role</label>
-                <select
-                  value={role}
-                  onChange={(e) => setRole(e.target.value as "son" | "mother")}
-                  className="mt-1 w-full rounded-xl border border-[#d6ccb8] bg-white px-3 py-2.5 text-base outline-none focus:border-[#315746]"
-                >
-                  <option value="son">Son / Family caregiver</option>
-                  <option value="mother">Mother</option>
-                </select>
+                <label className="block text-sm font-medium text-[#27372f]">I am her</label>
+                <div className="mt-1 grid grid-cols-2 gap-2">
+                  {(["son", "daughter"] as const).map((option) => (
+                    <button
+                      key={option}
+                      type="button"
+                      onClick={() => setRole(option)}
+                      className={`rounded-xl border px-3 py-2.5 text-sm font-semibold capitalize transition ${
+                        role === option
+                          ? "border-[#315746] bg-[#315746] text-white"
+                          : "border-[#d6ccb8] bg-white text-[#27372f] hover:bg-[#fbf8f1]"
+                      }`}
+                    >
+                      {option}
+                    </button>
+                  ))}
+                </div>
               </div>
               <div>
                 <label className="block text-sm font-medium text-[#27372f]">Timezone</label>

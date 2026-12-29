@@ -30,7 +30,7 @@ function toLocalInputValue(iso: string): string {
 
 export default function RemindersPage() {
   const { user, token, activeMotherId, activeMotherTimezone, lastEventTick } = useFamily();
-  const isSon = user?.role === "son";
+  const isSon = user?.role === "son" || user?.role === "daughter";
 
   const [reminders, setReminders] = useState<Reminder[]>([]);
   const [loading, setLoading] = useState(false);

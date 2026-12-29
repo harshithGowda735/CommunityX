@@ -109,11 +109,14 @@ def get_current_user(
     return user
 
 
+CAREGIVER_ROLES = ("son", "daughter")
+
+
 def require_son_for_mother(db: Session, actor: User, mother_id: uuid.UUID) -> FamilyRelationship:
-    if actor.role != "son":
+    if actor.role not in CAREGIVER_ROLES:
         raise HTTPException(
             status_code=403,
-            detail="Only an authorized son account may manage reminders.",
+            detail="Only an authorized son or daughter account may manage reminders.",
         )
     rel = db.execute(
         select(FamilyRelationship).where(
@@ -135,7 +138,7 @@ def require_mother_or_authorized_son(db: Session, actor: User, mother_id: uuid.U
         if actor.id != mother_id:
             raise HTTPException(status_code=403, detail="Access denied.")
         return "mother"
-    if actor.role == "son":
+    if actor.role in CAREGIVER_ROLES:
         require_son_for_mother(db, actor, mother_id)
         return "son"
     raise HTTPException(status_code=403, detail="Access denied.")

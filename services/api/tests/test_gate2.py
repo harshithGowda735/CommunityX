@@ -257,3 +257,59 @@ def test_full_gate2_lifecycle_and_authorization():
     cancelled = client.post(f"/api/v1/reminders/{rem_id}/cancel", headers=_auth(son_tok))
     assert cancelled.status_code == 200
     assert cancelled.json()["status"] == "cancelled"
+
+
+def test_daughter_qr_pairing_and_profile_update():
+    # Register daughter account
+    d_tok, daughter, _ = _register("daughter", "Ananya")
+
+    # Generate one-time QR pairing code
+    qr = client.post(
+        "/api/v1/families/pairing-code",
+        headers=_auth(d_tok),
+        json={"mother_display_name": "Amma"},
+    )
+    assert qr.status_code == 201, qr.text
+    code = qr.json()["pairing_code"]
+    assert qr.json()["caregiver_name"] == "Ananya"
+    assert qr.json()["caregiver_role"] == "daughter"
+
+    # Mother scans QR with zero email/password
+    paired = client.post("/api/v1/families/pair-by-qr", json={"pairing_code": code})
+    assert paired.status_code == 201, paired.text
+    body = paired.json()
+    mother_id = body["mother"]["id"]
+    mother_tok = body["access_token"]
+    assert body["caregiver"]["display_name"] == "Ananya"
+
+    # Single-use replay is rejected
+    replay = client.post("/api/v1/families/pair-by-qr", json={"pairing_code": code})
+    assert replay.status_code == 400
+
+    # Rename daughter and verify caregiver endpoint reflects new name for voice calls
+    upd = client.patch(
+        "/api/v1/auth/me",
+        headers=_auth(d_tok),
+        json={"display_name": "Kavya", "role": "daughter"},
+    )
+    assert upd.status_code == 200
+    assert upd.json()["display_name"] == "Kavya"
+
+    cg = client.get(f"/api/v1/mothers/{mother_id}/caregiver", headers=_auth(mother_tok))
+    assert cg.status_code == 200
+    assert cg.json()["caregiver"]["display_name"] == "Kavya"
+
+    # Daughter can create reminders for the QR-paired mother
+    rem = client.post(
+        "/api/v1/reminders",
+        headers=_auth(d_tok),
+        json={
+            "mother_id": mother_id,
+            "title": "Evening tea",
+            "category": "food",
+            "scheduled_at": datetime.now(UTC).isoformat(),
+            "timezone": "Asia/Kolkata",
+        },
+    )
+    assert rem.status_code == 201, rem.text
+

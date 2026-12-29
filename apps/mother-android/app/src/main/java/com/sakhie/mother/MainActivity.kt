@@ -1,6 +1,7 @@
 package com.sakhie.mother
 
 import android.Manifest
+import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -12,12 +13,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
+import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import com.voqalize.android.VoqalizeClient
 import com.voqalize.android.VoqalizeOptions
 import kotlinx.coroutines.Dispatchers
@@ -33,20 +36,30 @@ class MainActivity : ComponentActivity() {
     private val http = OkHttpClient()
     private lateinit var voiceClient: VoqalizeClient
 
+    private val prefs by lazy {
+        getSharedPreferences("sakhie_pairing", Context.MODE_PRIVATE)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        val status = mutableStateOf("Tap to start")
+        val caregiverName = mutableStateOf(prefs.getString("caregiver_name", null))
+        val motherId = mutableStateOf(prefs.getString("mother_id", null))
+        val status = mutableStateOf(
+            caregiverName.value?.let { "Connected to $it" } ?: "Tap to start or scan family QR"
+        )
         val isConnected = mutableStateOf(false)
         voiceClient = VoqalizeClient(this, VoqalizeOptions())
+
         val micPermission = registerForActivityResult(
             ActivityResultContracts.RequestPermission()
         ) { granted ->
-            if (granted) startVoice(status, isConnected, voiceClient)
+            if (granted) startVoice(status, isConnected, voiceClient, motherId.value, caregiverName.value)
             else status.value = "Microphone permission is required"
         }
 
         setContent {
+            val talkLabel = caregiverName.value?.let { "Talk to $it" } ?: "Talk"
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -60,7 +73,13 @@ class MainActivity : ComponentActivity() {
                     Button(onClick = {
                         micPermission.launch(Manifest.permission.RECORD_AUDIO)
                     }) {
-                        Text("Talk to Sakhie")
+                        Text(talkLabel)
+                    }
+                    Spacer(modifier = Modifier.height(12.dp))
+                    OutlinedButton(onClick = {
+                        scanFamilyQr(status, caregiverName, motherId)
+                    }) {
+                        Text(if (caregiverName.value == null) "Scan Family QR to Connect" else "Re-pair with Family QR")
                     }
                 } else {
                     Button(onClick = {
@@ -80,20 +99,110 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 
+    private fun scanFamilyQr(
+        status: androidx.compose.runtime.MutableState<String>,
+        caregiverName: androidx.compose.runtime.MutableState<String?>,
+        motherId: androidx.compose.runtime.MutableState<String?>
+    ) {
+        val scanner = GmsBarcodeScanning.getClient(this)
+        status.value = "Opening QR scanner..."
+        scanner.startScan()
+            .addOnSuccessListener { barcode ->
+                val raw = barcode.rawValue.orEmpty()
+                redeemQrPayload(raw, status, caregiverName, motherId)
+            }
+            .addOnCanceledListener {
+                status.value = "QR scan cancelled"
+            }
+            .addOnFailureListener { e ->
+                status.value = "QR scan failed: ${e.message}"
+            }
+    }
+
+    private fun redeemQrPayload(
+        raw: String,
+        status: androidx.compose.runtime.MutableState<String>,
+        caregiverName: androidx.compose.runtime.MutableState<String?>,
+        motherId: androidx.compose.runtime.MutableState<String?>
+    ) {
+        lifecycleScope.launch(Dispatchers.IO) {
+            try {
+                val parsed = JSONObject(raw)
+                val pairingCode = parsed.optString("pairing_code")
+                val apiBase = parsed.optString("api_base_url")
+                    .ifBlank { BuildConfig.SAKHIE_API_BASE_URL }
+                    .trimEnd('/')
+                if (pairingCode.isBlank()) {
+                    status.value = "Invalid family QR code"
+                    return@launch
+                }
+                status.value = "Connecting with family..."
+                val body = JSONObject()
+                    .put("pairing_code", pairingCode)
+                    .toString()
+                    .toRequestBody("application/json".toMediaType())
+                val request = Request.Builder()
+                    .url("$apiBase/api/v1/families/pair-by-qr")
+                    .post(body)
+                    .build()
+                http.newCall(request).execute().use { response ->
+                    val text = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) {
+                        status.value = "Pairing failed (${response.code})"
+                        return@use
+                    }
+                    val json = JSONObject(text)
+                    val token = json.getString("access_token")
+                    val motherObj = json.getJSONObject("mother")
+                    val cgObj = json.getJSONObject("caregiver")
+                    val mId = motherObj.getString("id")
+                    val cgName = cgObj.getString("display_name")
+
+                    prefs.edit()
+                        .putString("mother_token", token)
+                        .putString("mother_id", mId)
+                        .putString("caregiver_name", cgName)
+                        .putString("api_base_url", apiBase)
+                        .apply()
+
+                    withContext(Dispatchers.Main) {
+                        motherId.value = mId
+                        caregiverName.value = cgName
+                        status.value = "Connected to $cgName"
+                    }
+                }
+            } catch (error: Exception) {
+                status.value = "QR pairing error: ${error.message}"
+            }
+        }
+    }
+
     private fun startVoice(
         status: androidx.compose.runtime.MutableState<String>,
         isConnected: androidx.compose.runtime.MutableState<Boolean>,
-        voiceClient: VoqalizeClient
+        voiceClient: VoqalizeClient,
+        motherId: String?,
+        caregiverName: String?
     ) {
         lifecycleScope.launch(Dispatchers.IO) {
             try {
                 status.value = "Connecting..."
+                val initObj = JSONObject().put("user_id", motherId ?: "mother-1")
+                if (!motherId.isNullOrBlank()) {
+                    initObj.put("mother_id", motherId)
+                }
+                if (!caregiverName.isNullOrBlank()) {
+                    initObj.put("caregiver_name", caregiverName)
+                }
+                val apiBase = prefs.getString("api_base_url", null)
+                    ?.takeIf { it.isNotBlank() }
+                    ?: BuildConfig.SAKHIE_API_BASE_URL
                 val body = JSONObject()
-                    .put("init", JSONObject().put("user_id", "mother-1"))
+                    .put("init", initObj)
                     .toString()
                     .toRequestBody("application/json".toMediaType())
                 val request = Request.Builder()
-                    .url("${BuildConfig.SAKHIE_API_BASE_URL}/api/v1/voice/start")
+                    .url("${apiBase.trimEnd('/')}/api/v1/voice/start")
                     .post(body)
                     .build()
                 http.newCall(request).execute().use { response ->
@@ -109,7 +218,8 @@ class MainActivity : ComponentActivity() {
                     withContext(Dispatchers.Main) {
                         voiceClient.connect(sessionJson, enableMic = true, enableCamera = false)
                         isConnected.value = true
-                        status.value = "Connected (${voiceClient.sessionId ?: "active"})"
+                        status.value = caregiverName?.let { "Talking with $it" }
+                            ?: "Connected (${voiceClient.sessionId ?: "active"})"
                     }
                 }
             } catch (error: Exception) {

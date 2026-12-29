@@ -6,8 +6,99 @@ import { useFamily } from "@/components/FamilyProvider";
 import { StatusBadge, severityTone } from "@/components/StatusBadge";
 import { apiFetch, DashboardSummary, formatInTimezone } from "@/lib/api";
 
+function getTimeGreeting(): string {
+  const hour = new Date().getHours();
+  if (hour < 12) return "Good morning";
+  if (hour < 17) return "Good afternoon";
+  return "Good evening";
+}
+
+function ReminderChart({
+  pending,
+  delivered,
+  completed,
+  missed,
+}: {
+  pending: number;
+  delivered: number;
+  completed: number;
+  missed: number;
+}) {
+  const bars = [
+    { label: "Scheduled", value: Math.max(pending - delivered, 0), color: "#c9973e" },
+    { label: "Delivered", value: delivered, color: "#e9bb73" },
+    { label: "Completed", value: completed, color: "#315746" },
+    { label: "Missed / Not done", value: missed, color: "#b84b3e" },
+  ];
+  const total = bars.reduce((sum, b) => sum + b.value, 0);
+  const maxVal = Math.max(...bars.map((b) => b.value), 1);
+  const completionPct = total > 0 ? Math.round((completed / total) * 100) : 0;
+  const radius = 44;
+  const circumference = 2 * Math.PI * radius;
+  const dashOffset = circumference - (completionPct / 100) * circumference;
+
+  return (
+    <article className="rounded-3xl border border-[#e4dccb] bg-[#fffdf8] p-6">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 className="text-xl font-semibold text-[#27372f]">Reminders overview graph</h2>
+          <p className="text-xs text-[#657067]">
+            Live breakdown from PostgreSQL ({total} total reminder{total === 1 ? "" : "s"})
+          </p>
+        </div>
+        <Link href="/dashboard/reminders" className="text-sm font-medium text-[#315746] underline">
+          Manage reminders
+        </Link>
+      </div>
+
+      <div className="mt-6 grid items-center gap-6 md:grid-cols-[150px_1fr]">
+        {/* Completion ring */}
+        <div className="flex flex-col items-center">
+          <svg width="120" height="120" viewBox="0 0 120 120" className="-rotate-90">
+            <circle cx="60" cy="60" r={radius} fill="none" stroke="#efe9dc" strokeWidth="12" />
+            <circle
+              cx="60"
+              cy="60"
+              r={radius}
+              fill="none"
+              stroke="#315746"
+              strokeWidth="12"
+              strokeLinecap="round"
+              strokeDasharray={circumference}
+              strokeDashoffset={dashOffset}
+            />
+          </svg>
+          <p className="-mt-[74px] text-2xl font-semibold text-[#27372f]">{completionPct}%</p>
+          <p className="mt-10 text-xs text-[#657067]">Acknowledged</p>
+        </div>
+
+        {/* Horizontal bar graph */}
+        <div className="space-y-3.5">
+          {bars.map((bar) => {
+            const widthPct = total > 0 ? Math.max((bar.value / maxVal) * 100, bar.value > 0 ? 8 : 0) : 0;
+            return (
+              <div key={bar.label} className="space-y-1">
+                <div className="flex justify-between text-sm">
+                  <span className="font-medium text-[#27372f]">{bar.label}</span>
+                  <span className="font-semibold text-[#555f57]">{bar.value}</span>
+                </div>
+                <div className="h-3.5 w-full overflow-hidden rounded-full bg-[#efe9dc]">
+                  <div
+                    className="h-full rounded-full transition-all duration-500"
+                    style={{ width: `${widthPct}%`, backgroundColor: bar.color }}
+                  />
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </article>
+  );
+}
+
 export default function DashboardPage() {
-  const { token, activeMotherId, activeMotherTimezone, lastEventTick } = useFamily();
+  const { user, token, activeMotherId, activeMotherTimezone, lastEventTick } = useFamily();
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -33,17 +124,19 @@ export default function DashboardPage() {
     };
   }, [token, activeMotherId, lastEventTick]);
 
+  const greeting = `${getTimeGreeting()}, ${user?.display_name || "family"}`;
+
   if (!activeMotherId) {
     return (
       <section className="rounded-3xl border border-[#e4dccb] bg-[#fffdf8] p-8">
-        <p className="text-sm font-medium text-[#a56f32]">Setup required</p>
-        <h1 className="mt-1 text-3xl font-semibold">Family overview</h1>
+        <p className="text-sm font-medium text-[#a56f32]">{greeting}</p>
+        <h1 className="mt-1 text-3xl font-semibold">Connect your mother&apos;s phone</h1>
         <p className="mt-3 text-base text-[#657067]">
-          No accepted mother pairing yet. Go to{" "}
+          Generate a QR code in{" "}
           <Link href="/dashboard/connection" className="font-semibold text-[#315746] underline">
             Connection
           </Link>{" "}
-          to send or accept a pairing request.
+          and scan it on your mother&apos;s Android phone—no email or password required.
         </p>
       </section>
     );
@@ -53,10 +146,18 @@ export default function DashboardPage() {
     <div className="space-y-6">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="text-sm font-medium text-[#a56f32]">Today</p>
+          <p className="text-sm font-medium text-[#a56f32]">{greeting}</p>
           <h1 className="mt-1 text-3xl font-semibold text-[#27372f]">
             {summary?.mother.display_name ? `${summary.mother.display_name}'s care overview` : "Family overview"}
           </h1>
+          {user && (
+            <p className="mt-1 text-xs text-[#657067]">
+              Voice assistant introduces itself as <strong>{user.display_name}</strong> ({user.role}).{" "}
+              <Link href="/dashboard/settings" className="font-medium text-[#315746] underline">
+                Change name / role
+              </Link>
+            </p>
+          )}
         </div>
         {summary && (
           <StatusBadge
@@ -105,6 +206,13 @@ export default function DashboardPage() {
             </article>
           </div>
 
+          <ReminderChart
+            pending={summary.reminders.pending}
+            delivered={summary.reminders.delivered}
+            completed={summary.reminders.completed}
+            missed={summary.reminders.missed}
+          />
+
           <div className="grid gap-5 lg:grid-cols-2">
             <article className="rounded-3xl border border-[#e4dccb] bg-[#fffdf8] p-6">
               <div className="flex items-center justify-between">
@@ -114,9 +222,7 @@ export default function DashboardPage() {
                 </Link>
               </div>
               {summary.recent_actions.length === 0 ? (
-                <p className="mt-4 text-sm text-[#657067]">
-                  No authorized activity recorded yet.
-                </p>
+                <p className="mt-4 text-sm text-[#657067]">No authorized activity recorded yet.</p>
               ) : (
                 <ul className="mt-4 space-y-3">
                   {summary.recent_actions.map((item) => (
