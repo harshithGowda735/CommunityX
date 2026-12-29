@@ -35,7 +35,7 @@ DEFAULT_CONSENT = {
     "reminder_status_sharing": True,
     "safety_alert_sharing": True,
     "voice_note_sharing": False,
-    "memory_sharing": False,
+    "memory_sharing": True,
 }
 
 SESSION_TTL_HOURS = int(os.environ.get("SAKHIE_SESSION_TTL_HOURS", "24"))

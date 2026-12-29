@@ -151,37 +151,6 @@ class MainActivity : ComponentActivity() {
 
                 Scaffold(
                     containerColor = SakhiePalette.Ivory,
-                    bottomBar = {
-                        Surface(
-                            color = SakhiePalette.SurfaceWarm,
-                            shadowElevation = 4.dp,
-                            border = BorderStroke(1.dp, SakhiePalette.BorderWarm),
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                MotherTab.entries.forEach { tab ->
-                                    val selected = activeTab == tab
-                                    Button(
-                                        onClick = { activeTab = tab },
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .height(52.dp),
-                                        shape = RoundedCornerShape(16.dp),
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = if (selected) SakhiePalette.Botanical else SakhiePalette.BotanicalSoft,
-                                            contentColor = if (selected) Color.White else SakhiePalette.Ink,
-                                        ),
-                                    ) {
-                                        Text(tab.label, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                                    }
-                                }
-                            }
-                        }
-                    },
                 ) { innerPadding ->
                     Box(
                         modifier = Modifier
@@ -189,50 +158,17 @@ class MainActivity : ComponentActivity() {
                             .padding(innerPadding)
                             .padding(horizontal = 20.dp, vertical = 18.dp),
                     ) {
-                        when (activeTab) {
-                            MotherTab.HOME -> HomeScreen(
-                                greeting = greeting,
-                                caregiverName = caregiverName.value,
-                                statusText = statusText.value,
-                                isConnected = isConnected.value,
-                                isConnecting = isConnecting.value,
-                                nextReminder = reminders.value.firstOrNull { it.status == "scheduled" || it.status == "delivered" },
-                                onTalkClick = { micPermission.launch(Manifest.permission.RECORD_AUDIO) },
-                                onEndClick = { endVoice(statusText, isConnected, voiceClient, caregiverName.value) },
-                                onScanQrClick = { scanFamilyQr(statusText, caregiverName, motherId, motherToken, motherName) },
-                            )
-
-                            MotherTab.REMINDERS -> RemindersScreen(
-                                who = who,
-                                reminders = reminders.value,
-                            )
-
-                            MotherTab.MEMORIES -> MemoriesScreen(
-                                who = who,
-                                memories = memories.value,
-                                sharingEnabled = memorySharing.value,
-                                paired = !motherId.value.isNullOrBlank(),
-                                onToggleSharing = { enabled ->
-                                    val mid = motherId.value
-                                    val tok = motherToken.value
-                                    if (!mid.isNullOrBlank() && !tok.isNullOrBlank()) {
-                                        updateMemorySharing(mid, tok, enabled, memorySharing)
-                                    }
-                                },
-                                onConfirm = { mem ->
-                                    val mid = motherId.value
-                                    val tok = motherToken.value
-                                    if (!mid.isNullOrBlank() && !tok.isNullOrBlank()) {
-                                        confirmMemory(mid, tok, mem.id, memories, memorySharing)
-                                    }
-                                },
-                                onEdit = { mem ->
-                                    editingMemory = mem
-                                    editDraft = mem.content
-                                },
-                                onForget = { mem -> forgettingMemory = mem },
-                            )
-                        }
+                        HomeScreen(
+                            greeting = greeting,
+                            caregiverName = caregiverName.value,
+                            statusText = statusText.value,
+                            isConnected = isConnected.value,
+                            isConnecting = isConnecting.value,
+                            nextReminder = reminders.value.firstOrNull { it.status == "scheduled" || it.status == "delivered" },
+                            onTalkClick = { micPermission.launch(Manifest.permission.RECORD_AUDIO) },
+                            onEndClick = { endVoice(statusText, isConnected, voiceClient, caregiverName.value) },
+                            onScanQrClick = { scanFamilyQr(statusText, caregiverName, motherId, motherToken, motherName) },
+                        )
                     }
                 }
 

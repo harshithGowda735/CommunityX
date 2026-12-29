@@ -108,23 +108,30 @@ def test_memory_lifecycle_contradiction_and_consent():
     )
     assert ret_irrelevant.json()["items"] == []
 
-    # Consent default memory_sharing is FALSE -> son sees empty list
-    son_hidden = client.get(f"/api/v1/memories?mother_id={mother['id']}", headers=_auth(son_tok))
-    assert son_hidden.status_code == 200
-    assert son_hidden.json()["sharing_enabled"] is False
-    assert son_hidden.json()["items"] == []
-
-    # Mother enables memory_sharing -> son sees confirmed shared memory (without internal confidence score)
-    client.put(
-        f"/api/v1/mothers/{mother['id']}/consent",
-        headers=_auth(m_tok),
-        json={"memory_sharing": True},
-    )
+    # Default memory_sharing is TRUE -> son sees confirmed shared memory (without internal confidence score)
     son_visible = client.get(f"/api/v1/memories?mother_id={mother['id']}", headers=_auth(son_tok))
     assert son_visible.status_code == 200
     assert son_visible.json()["sharing_enabled"] is True
     assert len(son_visible.json()["items"]) == 1
     assert "confidence" not in son_visible.json()["items"][0]
+
+    # When mother disables memory_sharing -> son sees empty list
+    client.put(
+        f"/api/v1/mothers/{mother['id']}/consent",
+        headers=_auth(m_tok),
+        json={"memory_sharing": False},
+    )
+    son_hidden = client.get(f"/api/v1/memories?mother_id={mother['id']}", headers=_auth(son_tok))
+    assert son_hidden.status_code == 200
+    assert son_hidden.json()["sharing_enabled"] is False
+    assert son_hidden.json()["items"] == []
+
+    # Re-enable for rest of test
+    client.put(
+        f"/api/v1/mothers/{mother['id']}/consent",
+        headers=_auth(m_tok),
+        json={"memory_sharing": True},
+    )
 
     # Contradiction detection: "I have stopped drinking coffee."
     contra = client.post(
