@@ -223,6 +223,24 @@ def report_action_status(
         raise HTTPException(status_code=409, detail="Action requires explicit confirmation before execution.")
 
     now = datetime.now(UTC)
+    # Mark any previously playing/loading/paused music actions as stopped when a new song plays or stops
+    if (action.action_type == "music.play" and payload.status == "playing") or (
+        action.action_type == "music.stop" and payload.status == "stopped"
+    ):
+        prev_rows = db.execute(
+            select(ActionExecution).where(
+                ActionExecution.mother_id == action.mother_id,
+                ActionExecution.id != action.id,
+                ActionExecution.action_type == "music.play",
+                ActionExecution.status.in_(("playing", "loading", "paused")),
+            )
+        ).scalars().all()
+        reason = "Stopped by newer song" if payload.status == "playing" else "Stopped by voice/button"
+        for prev in prev_rows:
+            prev.status = "stopped"
+            prev.result_detail = reason
+            prev.updated_at = now
+
     action.status = payload.status
     action.result_detail = payload.result_detail
     action.updated_at = now
