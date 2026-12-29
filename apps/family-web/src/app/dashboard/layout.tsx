@@ -33,8 +33,18 @@ const links = [
 
 function DashboardShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const { user, activeMotherName, liveStatus, lastUpdated, logout } = useFamily();
+  const { user, loading, activeMotherName, liveStatus, lastUpdated, logout } = useFamily();
   const [mobileOpen, setMobileOpen] = useState(false);
+
+  if (loading || !user) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-[#f7f4eb] px-4 py-10">
+        <div className="w-full max-w-lg">
+          <AuthGate>{children}</AuthGate>
+        </div>
+      </main>
+    );
+  }
 
   const statusColor =
     liveStatus === "live"
