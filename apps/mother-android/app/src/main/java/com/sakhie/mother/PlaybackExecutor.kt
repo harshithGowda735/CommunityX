@@ -130,6 +130,7 @@ object PlaybackExecutor {
                     try {
                         context.startActivity(appIntent)
                         showPlayingNotification(context, query)
+                        FloatingBubbleService.show(context)
                         return@withContext PlaybackState(
                             status = "playing",
                             label = query,
@@ -145,6 +146,7 @@ object PlaybackExecutor {
                         }
                         context.startActivity(webIntent)
                         showPlayingNotification(context, query)
+                        FloatingBubbleService.show(context)
                         return@withContext PlaybackState(
                             status = "playing",
                             label = query,
@@ -181,10 +183,11 @@ object PlaybackExecutor {
         dispatchMediaKey(context, KeyEvent.KEYCODE_MEDIA_PAUSE, "paused", currentLabel, "Paused playback")
 
     fun stop(context: Context, currentLabel: String): PlaybackState {
-        // Dispatch both pause and stop so YouTube reliably stops playback, then return to app
+        // Dispatch both pause and stop so YouTube reliably stops playback, hide bubble, and return to app
         dispatchMediaKey(context, KeyEvent.KEYCODE_MEDIA_PAUSE, "stopped", currentLabel, "Stopped playback")
         val stopped = dispatchMediaKey(context, KeyEvent.KEYCODE_MEDIA_STOP, "stopped", currentLabel, "Stopped playback")
         clearPlayingNotification(context)
+        FloatingBubbleService.hide(context)
         bringAppToFront(context)
         return stopped
     }
