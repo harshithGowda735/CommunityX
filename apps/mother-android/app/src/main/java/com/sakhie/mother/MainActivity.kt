@@ -6,21 +6,61 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.lifecycleScope
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
+import com.sakhie.mother.ui.SakhiePalette
+import com.sakhie.mother.ui.SakhieTheme
 import com.voqalize.android.VoqalizeClient
 import com.voqalize.android.VoqalizeOptions
 import kotlinx.coroutines.Dispatchers
@@ -30,7 +70,29 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
 import org.json.JSONObject
+import java.util.Calendar
+
+private enum class MotherTab(val label: String) {
+    HOME("Home"),
+    REMINDERS("Reminders"),
+    MEMORIES("Memories"),
+}
+
+private data class MotherReminder(
+    val id: String,
+    val title: String,
+    val description: String,
+    val status: String,
+)
+
+private data class MotherMemory(
+    val id: String,
+    val content: String,
+    val category: String,
+    val status: String,
+)
 
 class MainActivity : ComponentActivity() {
     private val http = OkHttpClient()
@@ -45,48 +107,193 @@ class MainActivity : ComponentActivity() {
 
         val caregiverName = mutableStateOf(prefs.getString("caregiver_name", null))
         val motherId = mutableStateOf(prefs.getString("mother_id", null))
-        val status = mutableStateOf(
-            caregiverName.value?.let { "Connected to $it" } ?: "Tap to start or scan family QR"
+        val motherToken = mutableStateOf(prefs.getString("mother_token", null))
+        val motherName = mutableStateOf(prefs.getString("mother_name", "Amma") ?: "Amma")
+        val statusText = mutableStateOf(
+            caregiverName.value?.let { "Ready to talk with $it" } ?: "Tap below to scan your family QR code"
         )
         val isConnected = mutableStateOf(false)
+        val isConnecting = mutableStateOf(false)
+        val reminders = mutableStateOf<List<MotherReminder>>(emptyList())
+        val memories = mutableStateOf<List<MotherMemory>>(emptyList())
+        val memorySharing = mutableStateOf(false)
+
         voiceClient = VoqalizeClient(this, VoqalizeOptions())
 
         val micPermission = registerForActivityResult(
             ActivityResultContracts.RequestPermission()
         ) { granted ->
-            if (granted) startVoice(status, isConnected, voiceClient, motherId.value, caregiverName.value)
-            else status.value = "Microphone permission is required"
+            if (granted) {
+                startVoice(statusText, isConnected, isConnecting, voiceClient, motherId.value, caregiverName.value)
+            } else {
+                statusText.value = "Microphone permission is needed to talk."
+            }
         }
 
         setContent {
-            val talkLabel = caregiverName.value?.let { "Talk to $it" } ?: "Talk"
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(24.dp),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text(status.value)
-                Spacer(modifier = Modifier.height(16.dp))
-                if (!isConnected.value) {
-                    Button(onClick = {
-                        micPermission.launch(Manifest.permission.RECORD_AUDIO)
-                    }) {
-                        Text(talkLabel)
+            SakhieTheme {
+                var activeTab by remember { mutableStateOf(MotherTab.HOME) }
+                var editingMemory by remember { mutableStateOf<MotherMemory?>(null) }
+                var forgettingMemory by remember { mutableStateOf<MotherMemory?>(null) }
+                var editDraft by remember { mutableStateOf("") }
+
+                LaunchedEffect(motherId.value, motherToken.value, activeTab) {
+                    val mid = motherId.value
+                    val tok = motherToken.value
+                    if (!mid.isNullOrBlank() && !tok.isNullOrBlank()) {
+                        refreshReminders(mid, tok, reminders)
+                        refreshMemories(mid, tok, memories, memorySharing)
                     }
-                    Spacer(modifier = Modifier.height(12.dp))
-                    OutlinedButton(onClick = {
-                        scanFamilyQr(status, caregiverName, motherId)
-                    }) {
-                        Text(if (caregiverName.value == null) "Scan Family QR to Connect" else "Re-pair with Family QR")
+                }
+
+                val greeting = timeGreeting(motherName.value)
+                val who = caregiverName.value ?: "your family"
+
+                Scaffold(
+                    containerColor = SakhiePalette.Ivory,
+                    bottomBar = {
+                        Surface(
+                            color = SakhiePalette.SurfaceWarm,
+                            shadowElevation = 4.dp,
+                            border = BorderStroke(1.dp, SakhiePalette.BorderWarm),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                MotherTab.entries.forEach { tab ->
+                                    val selected = activeTab == tab
+                                    Button(
+                                        onClick = { activeTab = tab },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(52.dp),
+                                        shape = RoundedCornerShape(16.dp),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = if (selected) SakhiePalette.Botanical else SakhiePalette.BotanicalSoft,
+                                            contentColor = if (selected) Color.White else SakhiePalette.Ink,
+                                        ),
+                                    ) {
+                                        Text(tab.label, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
+                            }
+                        }
+                    },
+                ) { innerPadding ->
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(innerPadding)
+                            .padding(horizontal = 20.dp, vertical = 18.dp),
+                    ) {
+                        when (activeTab) {
+                            MotherTab.HOME -> HomeScreen(
+                                greeting = greeting,
+                                caregiverName = caregiverName.value,
+                                statusText = statusText.value,
+                                isConnected = isConnected.value,
+                                isConnecting = isConnecting.value,
+                                nextReminder = reminders.value.firstOrNull { it.status == "scheduled" || it.status == "delivered" },
+                                onTalkClick = { micPermission.launch(Manifest.permission.RECORD_AUDIO) },
+                                onEndClick = { endVoice(statusText, isConnected, voiceClient, caregiverName.value) },
+                                onScanQrClick = { scanFamilyQr(statusText, caregiverName, motherId, motherToken, motherName) },
+                            )
+
+                            MotherTab.REMINDERS -> RemindersScreen(
+                                who = who,
+                                reminders = reminders.value,
+                            )
+
+                            MotherTab.MEMORIES -> MemoriesScreen(
+                                who = who,
+                                memories = memories.value,
+                                sharingEnabled = memorySharing.value,
+                                paired = !motherId.value.isNullOrBlank(),
+                                onToggleSharing = { enabled ->
+                                    val mid = motherId.value
+                                    val tok = motherToken.value
+                                    if (!mid.isNullOrBlank() && !tok.isNullOrBlank()) {
+                                        updateMemorySharing(mid, tok, enabled, memorySharing)
+                                    }
+                                },
+                                onConfirm = { mem ->
+                                    val mid = motherId.value
+                                    val tok = motherToken.value
+                                    if (!mid.isNullOrBlank() && !tok.isNullOrBlank()) {
+                                        confirmMemory(mid, tok, mem.id, memories, memorySharing)
+                                    }
+                                },
+                                onEdit = { mem ->
+                                    editingMemory = mem
+                                    editDraft = mem.content
+                                },
+                                onForget = { mem -> forgettingMemory = mem },
+                            )
+                        }
                     }
-                } else {
-                    Button(onClick = {
-                        endVoice(status, isConnected, voiceClient)
-                    }) {
-                        Text("End Call")
-                    }
+                }
+
+                editingMemory?.let { mem ->
+                    AlertDialog(
+                        onDismissRequest = { editingMemory = null },
+                        title = { Text("Change what I remember") },
+                        text = {
+                            OutlinedTextField(
+                                value = editDraft,
+                                onValueChange = { editDraft = it },
+                                modifier = Modifier.fillMaxWidth(),
+                                minLines = 2,
+                            )
+                        },
+                        confirmButton = {
+                            Button(
+                                onClick = {
+                                    val mid = motherId.value
+                                    val tok = motherToken.value
+                                    if (!mid.isNullOrBlank() && !tok.isNullOrBlank() && editDraft.isNotBlank()) {
+                                        correctMemory(mid, tok, mem.id, editDraft.trim(), memories, memorySharing)
+                                    }
+                                    editingMemory = null
+                                },
+                            ) {
+                                Text("Save")
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { editingMemory = null }) { Text("Cancel") }
+                        },
+                    )
+                }
+
+                forgettingMemory?.let { mem ->
+                    AlertDialog(
+                        onDismissRequest = { forgettingMemory = null },
+                        title = { Text("Forget this memory?") },
+                        text = {
+                            Text("Are you sure you want me to stop remembering:\n\n\"${mem.content}\"")
+                        },
+                        confirmButton = {
+                            Button(
+                                colors = ButtonDefaults.buttonColors(containerColor = SakhiePalette.AlertRed),
+                                onClick = {
+                                    val mid = motherId.value
+                                    val tok = motherToken.value
+                                    if (!mid.isNullOrBlank() && !tok.isNullOrBlank()) {
+                                        forgetMemory(mid, tok, mem.id, memories, memorySharing)
+                                    }
+                                    forgettingMemory = null
+                                },
+                            ) {
+                                Text("Yes, forget")
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { forgettingMemory = null }) { Text("Keep it") }
+                        },
+                    )
                 }
             }
         }
@@ -99,31 +306,218 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 
+    private fun apiBase(): String =
+        prefs.getString("api_base_url", null)?.takeIf { it.isNotBlank() }?.trimEnd('/')
+            ?: BuildConfig.SAKHIE_API_BASE_URL.trimEnd('/')
+
+    private fun refreshReminders(
+        motherId: String,
+        token: String,
+        out: MutableState<List<MotherReminder>>,
+    ) {
+        lifecycleScope.launch(Dispatchers.IO) {
+            try {
+                val req = Request.Builder()
+                    .url("${apiBase()}/api/v1/reminders?mother_id=$motherId")
+                    .header("Authorization", "Bearer $token")
+                    .build()
+                http.newCall(req).execute().use { res ->
+                    if (!res.isSuccessful) return@use
+                    val arr = JSONArray(res.body?.string().orEmpty())
+                    val list = buildList {
+                        for (i in 0 until arr.length()) {
+                            val obj = arr.getJSONObject(i)
+                            val st = obj.optString("status")
+                            if (st != "cancelled" && st != "paused") {
+                                add(
+                                    MotherReminder(
+                                        id = obj.getString("id"),
+                                        title = obj.getString("title"),
+                                        description = obj.optString("description", ""),
+                                        status = st,
+                                    )
+                                )
+                            }
+                        }
+                    }
+                    withContext(Dispatchers.Main) { out.value = list }
+                }
+            } catch (_: Exception) {
+                // Keep existing state when offline
+            }
+        }
+    }
+
+    private fun refreshMemories(
+        motherId: String,
+        token: String,
+        out: MutableState<List<MotherMemory>>,
+        sharingOut: MutableState<Boolean>,
+    ) {
+        lifecycleScope.launch(Dispatchers.IO) {
+            try {
+                val req = Request.Builder()
+                    .url("${apiBase()}/api/v1/memories?mother_id=$motherId")
+                    .header("Authorization", "Bearer $token")
+                    .build()
+                http.newCall(req).execute().use { res ->
+                    if (!res.isSuccessful) return@use
+                    val body = JSONObject(res.body?.string().orEmpty())
+                    val arr = body.optJSONArray("items") ?: JSONArray()
+                    val list = buildList {
+                        for (i in 0 until arr.length()) {
+                            val obj = arr.getJSONObject(i)
+                            add(
+                                MotherMemory(
+                                    id = obj.getString("id"),
+                                    content = obj.getString("content"),
+                                    category = obj.optString("category", "preference"),
+                                    status = obj.optString("status", "confirmed"),
+                                )
+                            )
+                        }
+                    }
+                    withContext(Dispatchers.Main) { out.value = list }
+                }
+                val consentReq = Request.Builder()
+                    .url("${apiBase()}/api/v1/mothers/$motherId/consent")
+                    .header("Authorization", "Bearer $token")
+                    .build()
+                http.newCall(consentReq).execute().use { res ->
+                    if (!res.isSuccessful) return@use
+                    val perms = JSONObject(res.body?.string().orEmpty()).optJSONObject("permissions")
+                    val enabled = perms?.optBoolean("memory_sharing", false) ?: false
+                    withContext(Dispatchers.Main) { sharingOut.value = enabled }
+                }
+            } catch (_: Exception) {
+                // Keep existing state when offline
+            }
+        }
+    }
+
+    private fun updateMemorySharing(
+        motherId: String,
+        token: String,
+        enabled: Boolean,
+        sharingOut: MutableState<Boolean>,
+    ) {
+        lifecycleScope.launch(Dispatchers.IO) {
+            try {
+                val body = JSONObject().put("memory_sharing", enabled).toString()
+                    .toRequestBody("application/json".toMediaType())
+                val req = Request.Builder()
+                    .url("${apiBase()}/api/v1/mothers/$motherId/consent")
+                    .header("Authorization", "Bearer $token")
+                    .put(body)
+                    .build()
+                http.newCall(req).execute().use { res ->
+                    if (res.isSuccessful) {
+                        withContext(Dispatchers.Main) { sharingOut.value = enabled }
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun confirmMemory(
+        motherId: String,
+        token: String,
+        memoryId: String,
+        out: MutableState<List<MotherMemory>>,
+        sharingOut: MutableState<Boolean>,
+    ) {
+        lifecycleScope.launch(Dispatchers.IO) {
+            try {
+                val body = JSONObject().put("supersede_existing", true).toString()
+                    .toRequestBody("application/json".toMediaType())
+                val req = Request.Builder()
+                    .url("${apiBase()}/api/v1/memories/$memoryId/confirm")
+                    .header("Authorization", "Bearer $token")
+                    .post(body)
+                    .build()
+                http.newCall(req).execute().close()
+                refreshMemories(motherId, token, out, sharingOut)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun correctMemory(
+        motherId: String,
+        token: String,
+        memoryId: String,
+        content: String,
+        out: MutableState<List<MotherMemory>>,
+        sharingOut: MutableState<Boolean>,
+    ) {
+        lifecycleScope.launch(Dispatchers.IO) {
+            try {
+                val body = JSONObject().put("content", content).toString()
+                    .toRequestBody("application/json".toMediaType())
+                val req = Request.Builder()
+                    .url("${apiBase()}/api/v1/memories/$memoryId")
+                    .header("Authorization", "Bearer $token")
+                    .patch(body)
+                    .build()
+                http.newCall(req).execute().close()
+                refreshMemories(motherId, token, out, sharingOut)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun forgetMemory(
+        motherId: String,
+        token: String,
+        memoryId: String,
+        out: MutableState<List<MotherMemory>>,
+        sharingOut: MutableState<Boolean>,
+    ) {
+        lifecycleScope.launch(Dispatchers.IO) {
+            try {
+                val body = JSONObject().put("confirmed", true).toString()
+                    .toRequestBody("application/json".toMediaType())
+                val req = Request.Builder()
+                    .url("${apiBase()}/api/v1/memories/$memoryId/forget")
+                    .header("Authorization", "Bearer $token")
+                    .post(body)
+                    .build()
+                http.newCall(req).execute().close()
+                refreshMemories(motherId, token, out, sharingOut)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
     private fun scanFamilyQr(
-        status: androidx.compose.runtime.MutableState<String>,
-        caregiverName: androidx.compose.runtime.MutableState<String?>,
-        motherId: androidx.compose.runtime.MutableState<String?>
+        status: MutableState<String>,
+        caregiverName: MutableState<String?>,
+        motherId: MutableState<String?>,
+        motherToken: MutableState<String?>,
+        motherName: MutableState<String>,
     ) {
         val scanner = GmsBarcodeScanning.getClient(this)
-        status.value = "Opening QR scanner..."
+        status.value = "Opening camera to scan family QR..."
         scanner.startScan()
             .addOnSuccessListener { barcode ->
-                val raw = barcode.rawValue.orEmpty()
-                redeemQrPayload(raw, status, caregiverName, motherId)
+                redeemQrPayload(barcode.rawValue.orEmpty(), status, caregiverName, motherId, motherToken, motherName)
             }
             .addOnCanceledListener {
                 status.value = "QR scan cancelled"
             }
             .addOnFailureListener { e ->
-                status.value = "QR scan failed: ${e.message}"
+                status.value = "Could not open QR scanner: ${e.message}"
             }
     }
 
     private fun redeemQrPayload(
         raw: String,
-        status: androidx.compose.runtime.MutableState<String>,
-        caregiverName: androidx.compose.runtime.MutableState<String?>,
-        motherId: androidx.compose.runtime.MutableState<String?>
+        status: MutableState<String>,
+        caregiverName: MutableState<String?>,
+        motherId: MutableState<String?>,
+        motherToken: MutableState<String?>,
+        motherName: MutableState<String>,
     ) {
         lifecycleScope.launch(Dispatchers.IO) {
             try {
@@ -133,10 +527,10 @@ class MainActivity : ComponentActivity() {
                     .ifBlank { BuildConfig.SAKHIE_API_BASE_URL }
                     .trimEnd('/')
                 if (pairingCode.isBlank()) {
-                    status.value = "Invalid family QR code"
+                    withContext(Dispatchers.Main) { status.value = "That QR code is not a family pairing code." }
                     return@launch
                 }
-                status.value = "Connecting with family..."
+                withContext(Dispatchers.Main) { status.value = "Connecting to your family..." }
                 val body = JSONObject()
                     .put("pairing_code", pairingCode)
                     .toString()
@@ -148,7 +542,7 @@ class MainActivity : ComponentActivity() {
                 http.newCall(request).execute().use { response ->
                     val text = response.body?.string().orEmpty()
                     if (!response.isSuccessful) {
-                        status.value = "Pairing failed (${response.code})"
+                        withContext(Dispatchers.Main) { status.value = "Pairing could not finish (${response.code})." }
                         return@use
                     }
                     val json = JSONObject(text)
@@ -156,95 +550,421 @@ class MainActivity : ComponentActivity() {
                     val motherObj = json.getJSONObject("mother")
                     val cgObj = json.getJSONObject("caregiver")
                     val mId = motherObj.getString("id")
+                    val mName = motherObj.optString("display_name", "Amma")
                     val cgName = cgObj.getString("display_name")
 
                     prefs.edit()
                         .putString("mother_token", token)
                         .putString("mother_id", mId)
+                        .putString("mother_name", mName)
                         .putString("caregiver_name", cgName)
                         .putString("api_base_url", apiBase)
                         .apply()
 
                     withContext(Dispatchers.Main) {
                         motherId.value = mId
+                        motherToken.value = token
+                        motherName.value = mName
                         caregiverName.value = cgName
-                        status.value = "Connected to $cgName"
+                        status.value = "Ready to talk with $cgName"
                     }
                 }
             } catch (error: Exception) {
-                status.value = "QR pairing error: ${error.message}"
+                withContext(Dispatchers.Main) { status.value = "Could not connect: ${error.message}" }
             }
         }
     }
 
     private fun startVoice(
-        status: androidx.compose.runtime.MutableState<String>,
-        isConnected: androidx.compose.runtime.MutableState<Boolean>,
+        status: MutableState<String>,
+        isConnected: MutableState<Boolean>,
+        isConnecting: MutableState<Boolean>,
         voiceClient: VoqalizeClient,
         motherId: String?,
-        caregiverName: String?
+        caregiverName: String?,
     ) {
         lifecycleScope.launch(Dispatchers.IO) {
-            try {
+            withContext(Dispatchers.Main) {
+                isConnecting.value = true
                 status.value = "Connecting..."
+            }
+            try {
                 val initObj = JSONObject().put("user_id", motherId ?: "mother-1")
-                if (!motherId.isNullOrBlank()) {
-                    initObj.put("mother_id", motherId)
-                }
-                if (!caregiverName.isNullOrBlank()) {
-                    initObj.put("caregiver_name", caregiverName)
-                }
-                val apiBase = prefs.getString("api_base_url", null)
-                    ?.takeIf { it.isNotBlank() }
-                    ?: BuildConfig.SAKHIE_API_BASE_URL
-                val body = JSONObject()
-                    .put("init", initObj)
-                    .toString()
+                if (!motherId.isNullOrBlank()) initObj.put("mother_id", motherId)
+                if (!caregiverName.isNullOrBlank()) initObj.put("caregiver_name", caregiverName)
+
+                val body = JSONObject().put("init", initObj).toString()
                     .toRequestBody("application/json".toMediaType())
                 val request = Request.Builder()
-                    .url("${apiBase.trimEnd('/')}/api/v1/voice/start")
+                    .url("${apiBase()}/api/v1/voice/start")
                     .post(body)
                     .build()
                 http.newCall(request).execute().use { response ->
                     if (!response.isSuccessful) {
-                        status.value = "Unable to start voice session (${response.code})"
+                        withContext(Dispatchers.Main) {
+                            isConnecting.value = false
+                            status.value = "Could not start the call (${response.code})."
+                        }
                         return@use
                     }
                     val sessionJson = response.body?.string().orEmpty()
                     if (sessionJson.isBlank()) {
-                        status.value = "Backend returned an empty session"
+                        withContext(Dispatchers.Main) {
+                            isConnecting.value = false
+                            status.value = "Empty session returned."
+                        }
                         return@use
                     }
                     withContext(Dispatchers.Main) {
                         voiceClient.connect(sessionJson, enableMic = true, enableCamera = false)
+                        isConnecting.value = false
                         isConnected.value = true
-                        status.value = caregiverName?.let { "Talking with $it" }
-                            ?: "Connected (${voiceClient.sessionId ?: "active"})"
+                        status.value = caregiverName?.let { "Listening — talking with $it" } ?: "Listening..."
                     }
                 }
             } catch (error: Exception) {
                 withContext(Dispatchers.Main) {
+                    isConnecting.value = false
                     isConnected.value = false
-                    status.value = "Connection failed: ${error.message}"
+                    status.value = "Could not reach your family right now."
                 }
             }
         }
     }
 
     private fun endVoice(
-        status: androidx.compose.runtime.MutableState<String>,
-        isConnected: androidx.compose.runtime.MutableState<Boolean>,
-        voiceClient: VoqalizeClient
+        status: MutableState<String>,
+        isConnected: MutableState<Boolean>,
+        voiceClient: VoqalizeClient,
+        caregiverName: String?,
     ) {
         lifecycleScope.launch(Dispatchers.Main) {
             try {
                 status.value = "Ending call..."
                 voiceClient.disconnect()
                 isConnected.value = false
-                status.value = "Call ended"
-            } catch (error: Exception) {
+                status.value = caregiverName?.let { "Call ended. Ready for $it" } ?: "Call ended."
+            } catch (_: Exception) {
                 isConnected.value = false
-                status.value = "Disconnect failed: ${error.message}"
+                status.value = "Call ended."
+            }
+        }
+    }
+}
+
+private fun timeGreeting(name: String): String {
+    val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+    val salutation = when {
+        hour < 12 -> "Good morning"
+        hour < 17 -> "Good afternoon"
+        else -> "Good evening"
+    }
+    return "$salutation, $name"
+}
+
+@Composable
+private fun HomeScreen(
+    greeting: String,
+    caregiverName: String?,
+    statusText: String,
+    isConnected: Boolean,
+    isConnecting: Boolean,
+    nextReminder: MotherReminder?,
+    onTalkClick: () -> Unit,
+    onEndClick: () -> Unit,
+    onScanQrClick: () -> Unit,
+) {
+    val pulse by rememberInfiniteTransition(label = "voicePulse").animateFloat(
+        initialValue = 1f,
+        targetValue = if (isConnected) 1.07f else 1f,
+        animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
+        label = "scale",
+    )
+
+    Column(
+        modifier = Modifier.fillMaxSize(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                text = caregiverName?.let { "Connected to $it" } ?: "Welcome home",
+                style = MaterialTheme.typography.bodyMedium,
+                color = SakhiePalette.HoneyText,
+                fontWeight = FontWeight.Medium,
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(greeting, style = MaterialTheme.typography.headlineLarge)
+        }
+
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(
+                modifier = Modifier
+                    .size(188.dp)
+                    .scale(pulse)
+                    .background(
+                        color = if (isConnected) SakhiePalette.HoneySoft else SakhiePalette.BotanicalSoft,
+                        shape = CircleShape,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Button(
+                    onClick = if (isConnected) onEndClick else onTalkClick,
+                    enabled = !isConnecting,
+                    modifier = Modifier
+                        .size(148.dp)
+                        .semantics {
+                            contentDescription = if (isConnected) "End Call" else "Start voice conversation"
+                        },
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (isConnected) SakhiePalette.AlertRed else SakhiePalette.Botanical,
+                        contentColor = Color.White,
+                    ),
+                ) {
+                    Text(
+                        text = when {
+                            isConnecting -> "Calling..."
+                            isConnected -> "End\nCall"
+                            caregiverName != null -> "Talk to\n$caregiverName"
+                            else -> "Tap to\nTalk"
+                        },
+                        textAlign = TextAlign.Center,
+                        fontSize = 20.sp,
+                        lineHeight = 25.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(16.dp))
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = SakhiePalette.SurfaceWarm,
+                border = BorderStroke(1.dp, SakhiePalette.BorderWarm),
+            ) {
+                Text(
+                    text = statusText,
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = SakhiePalette.Ink,
+                )
+            }
+        }
+
+        Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (nextReminder != null) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(22.dp),
+                    colors = CardDefaults.cardColors(containerColor = SakhiePalette.SurfaceWarm),
+                    border = BorderStroke(1.dp, SakhiePalette.BorderWarm),
+                ) {
+                    Column(modifier = Modifier.padding(18.dp)) {
+                        Text(
+                            text = "Today's gentle reminder",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = SakhiePalette.HoneyText,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(nextReminder.title, style = MaterialTheme.typography.titleLarge)
+                        if (nextReminder.description.isNotBlank()) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(nextReminder.description, style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
+            }
+
+            OutlinedButton(
+                onClick = onScanQrClick,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp),
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, SakhiePalette.BorderWarm),
+            ) {
+                Text(
+                    if (caregiverName == null) "Scan Family QR to Connect" else "Reconnect with Family QR",
+                    color = SakhiePalette.Botanical,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RemindersScreen(who: String, reminders: List<MotherReminder>) {
+    Column(modifier = Modifier.fillMaxSize()) {
+        Text("Your reminders", style = MaterialTheme.typography.headlineLarge)
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            "Gently scheduled by $who. Just speak when you've completed one or ask to hear it again.",
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        Spacer(modifier = Modifier.height(16.dp))
+        if (reminders.isEmpty()) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(22.dp),
+                colors = CardDefaults.cardColors(containerColor = SakhiePalette.SurfaceWarm),
+                border = BorderStroke(1.dp, SakhiePalette.BorderWarm),
+            ) {
+                Text(
+                    "No reminders right now. Enjoy your day!",
+                    modifier = Modifier.padding(22.dp),
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+            }
+        } else {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                items(reminders, key = { it.id }) { rem ->
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(22.dp),
+                        colors = CardDefaults.cardColors(containerColor = SakhiePalette.SurfaceWarm),
+                        border = BorderStroke(1.dp, SakhiePalette.BorderWarm),
+                    ) {
+                        Column(modifier = Modifier.padding(18.dp)) {
+                            Text(rem.title, style = MaterialTheme.typography.titleLarge)
+                            if (rem.description.isNotBlank()) {
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(rem.description, style = MaterialTheme.typography.bodyMedium)
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = if (rem.status == "acknowledged") SakhiePalette.BotanicalSoft else SakhiePalette.HoneySoft,
+                            ) {
+                                Text(
+                                    text = when (rem.status) {
+                                        "acknowledged" -> "Completed"
+                                        "delivered" -> "Shared with you"
+                                        "not_completed" -> "Not yet completed"
+                                        else -> "Coming up"
+                                    },
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                                    color = if (rem.status == "acknowledged") SakhiePalette.Botanical else SakhiePalette.HoneyText,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MemoriesScreen(
+    who: String,
+    memories: List<MotherMemory>,
+    sharingEnabled: Boolean,
+    paired: Boolean,
+    onToggleSharing: (Boolean) -> Unit,
+    onConfirm: (MotherMemory) -> Unit,
+    onEdit: (MotherMemory) -> Unit,
+    onForget: (MotherMemory) -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxSize()) {
+        Text("What I remember", style = MaterialTheme.typography.headlineLarge)
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            "You always decide what to remember and what to share with $who.",
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        Spacer(modifier = Modifier.height(14.dp))
+
+        if (paired) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = SakhiePalette.SurfaceWarm),
+                border = BorderStroke(1.dp, SakhiePalette.BorderWarm),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text("Share memories with $who", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                    Switch(checked = sharingEnabled, onCheckedChange = onToggleSharing)
+                }
+            }
+            Spacer(modifier = Modifier.height(14.dp))
+        }
+
+        if (memories.isEmpty()) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(22.dp),
+                colors = CardDefaults.cardColors(containerColor = SakhiePalette.SurfaceWarm),
+                border = BorderStroke(1.dp, SakhiePalette.BorderWarm),
+            ) {
+                Text(
+                    "Nothing saved yet. Tell me something you'd like me to remember during a call, and I'll always ask you first.",
+                    modifier = Modifier.padding(22.dp),
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+            }
+        } else {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                items(memories, key = { it.id }) { mem ->
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(22.dp),
+                        colors = CardDefaults.cardColors(containerColor = SakhiePalette.SurfaceWarm),
+                        border = BorderStroke(1.dp, SakhiePalette.BorderWarm),
+                    ) {
+                        Column(modifier = Modifier.padding(18.dp)) {
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = if (mem.status == "pending") SakhiePalette.HoneySoft else SakhiePalette.BotanicalSoft,
+                            ) {
+                                Text(
+                                    text = if (mem.status == "pending") "Waiting for your okay" else "Remembered",
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                                    color = if (mem.status == "pending") SakhiePalette.HoneyText else SakhiePalette.Botanical,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(mem.content, style = MaterialTheme.typography.bodyLarge)
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (mem.status == "pending") {
+                                    Button(
+                                        onClick = { onConfirm(mem) },
+                                        modifier = Modifier.height(48.dp),
+                                        colors = ButtonDefaults.buttonColors(containerColor = SakhiePalette.Botanical),
+                                    ) {
+                                        Text("That's right")
+                                    }
+                                } else {
+                                    OutlinedButton(
+                                        onClick = { onEdit(mem) },
+                                        modifier = Modifier.height(48.dp),
+                                    ) {
+                                        Text("Change this")
+                                    }
+                                }
+                                OutlinedButton(
+                                    onClick = { onForget(mem) },
+                                    modifier = Modifier.height(48.dp),
+                                    border = BorderStroke(1.dp, SakhiePalette.AlertRed),
+                                ) {
+                                    Text("Forget", color = SakhiePalette.AlertRed)
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }

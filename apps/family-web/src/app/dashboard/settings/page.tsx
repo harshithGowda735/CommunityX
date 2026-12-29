@@ -39,6 +39,11 @@ const LABELS: Array<[string, string, string]> = [
     "Voice-note sharing",
     "Allows family voice notes when enabled.",
   ],
+  [
+    "memory_sharing",
+    "Long-term memory sharing",
+    "Allows your mother's confirmed, shared memories to appear in the Memories tab.",
+  ],
 ];
 
 export default function SettingsPage() {

@@ -11,6 +11,7 @@ from sqlalchemy import text
 
 from db import engine
 from gate2_router import router as gate2_router
+from memory_router import router as memory_router
 
 
 load_dotenv(Path(__file__).resolve().parents[2] / ".env")
@@ -32,6 +33,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.include_router(gate2_router)
+app.include_router(memory_router)
 
 
 @app.get("/health")

@@ -265,7 +265,11 @@ export default function DashboardPage() {
 
               <p className="mt-5 text-sm text-[#657067]">
                 Interactions today: <strong className="text-[#27372f]">{summary.interactions_today}</strong> •
-                Total sessions: <strong className="text-[#27372f]">{summary.recent_conversations_count}</strong>
+                Total sessions: <strong className="text-[#27372f]">{summary.recent_conversations_count}</strong> •
+                Memory sharing:{" "}
+                <Link href="/dashboard/memories" className="font-semibold text-[#315746] underline">
+                  {summary.consent.memory_sharing ? "Shared" : "Private"}
+                </Link>
               </p>
 
               {summary.recent_alerts.length > 0 && (

@@ -13,6 +13,7 @@ import {
   Radio,
   Settings,
   ShieldCheck,
+  Sparkles,
   UserRound,
   X,
 } from "lucide-react";
@@ -22,6 +23,7 @@ import { FamilyProvider, useFamily } from "@/components/FamilyProvider";
 const links = [
   ["Overview", "/dashboard", Activity],
   ["Reminders", "/dashboard/reminders", Bell],
+  ["Memories", "/dashboard/memories", Sparkles],
   ["Activity", "/dashboard/activity", Activity],
   ["Conversations", "/dashboard/chats", MessageCircle],
   ["Safety centre", "/dashboard/safety", ShieldCheck],

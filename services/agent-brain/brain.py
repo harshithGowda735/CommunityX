@@ -1,10 +1,13 @@
 import os
+import re
 import uuid
 from typing import Any
 
 import httpx
 from voqalize.sdk import Brain, SpeechChunk, SpeechEnd, SpeechStart, serve
 from voqalize.sdk.wire import Config, SttConfig, TtsConfig
+
+SENSITIVE_KEYWORDS = ("otp", "password", "pin", "cvv", "bank account", "upi", "aadhaar", "pan card")
 
 
 def classify_reminder_response(text: str) -> str | None:
@@ -25,8 +28,63 @@ def classify_reminder_response(text: str) -> str | None:
     return None
 
 
+def is_memory_query(text: str) -> bool:
+    low = text.strip().lower()
+    return any(
+        p in low
+        for p in (
+            "what do i usually",
+            "what do i like",
+            "what do i prefer",
+            "do you remember",
+            "what did i tell you",
+            "what do you remember",
+        )
+    )
+
+
+def extract_memory_candidate(text: str) -> dict[str, str] | None:
+    """Extract a conservative memory candidate from a mother's utterance.
+
+    Returns None for general chat or sensitive details (OTP/PIN/bank).
+    Always marks candidates as needing explicit confirmation before saving.
+    """
+    cleaned = text.strip()
+    low = cleaned.lower()
+    if len(cleaned) < 10 or any(s in low for s in SENSITIVE_KEYWORDS):
+        return None
+    if is_memory_query(cleaned):
+        return None
+
+    patterns: list[tuple[str, str]] = [
+        (r"\bi usually\b", "daily_routine"),
+        (r"\bevery morning\b|\bevery evening\b|\bevery sunday\b", "daily_routine"),
+        (r"\bi prefer\b|\bi love drinking\b|\bi enjoy\b|\bmy favorite\b|\bmy favourite\b", "preference"),
+        (r"\bi (have )?stopped\b|\bi no longer\b", "preference"),
+        (r"\bmy birthday\b|\banniversary\b", "important_date"),
+        (r"\bmy (son|daughter|husband|grandchild|sister|brother)\b", "family_relationship"),
+    ]
+    for pattern, category in patterns:
+        if re.search(pattern, low):
+            return {
+                "category": category,
+                "content": cleaned,
+                "confidence": "needs_confirmation",
+            }
+    return None
+
+
+def classify_memory_confirmation(text: str) -> str | None:
+    low = text.strip().lower()
+    if any(p in low for p in ("don't remember", "do not remember", "no thanks", "no please", "forget that", "never mind")):
+        return "reject"
+    if any(p in low for p in ("yes", "please remember", "that's right", "thats right", "confirm", "okay remember", "sure")):
+        return "confirm"
+    return None
+
+
 class ReminderBackendClient:
-    """Optional client connecting the Cortex Brain to FastAPI Gate 2 APIs."""
+    """Optional client connecting the Cortex Brain to FastAPI Gate 2 & Gate 3 APIs."""
 
     def __init__(self, base_url: str | None = None, token: str | None = None) -> None:
         self.base_url = (base_url or os.environ.get("SAKHIE_API_BASE_URL") or "").rstrip("/")
@@ -96,6 +154,60 @@ class ReminderBackendClient:
         except Exception:
             return False
 
+    async def retrieve_memories(self, mother_id: str, query: str) -> list[dict[str, Any]]:
+        if not self.enabled or not mother_id:
+            return []
+        try:
+            async with httpx.AsyncClient(timeout=5) as client:
+                r = await client.get(
+                    f"{self.base_url}/api/v1/memories/retrieve",
+                    params={"mother_id": mother_id, "query": query, "limit": 3},
+                    headers=self._headers(),
+                )
+                return r.json().get("items", []) if r.status_code == 200 else []
+        except Exception:
+            return []
+
+    async def create_memory_candidate(
+        self,
+        mother_id: str,
+        category: str,
+        content: str,
+        source_note: str | None = None,
+    ) -> dict[str, Any] | None:
+        if not self.enabled or not mother_id:
+            return None
+        try:
+            async with httpx.AsyncClient(timeout=5) as client:
+                r = await client.post(
+                    f"{self.base_url}/api/v1/memories/candidates",
+                    json={
+                        "mother_id": mother_id,
+                        "category": category,
+                        "content": content,
+                        "confidence": "needs_confirmation",
+                        "source_note": source_note,
+                    },
+                    headers=self._headers(),
+                )
+                return r.json() if r.status_code == 201 else None
+        except Exception:
+            return None
+
+    async def confirm_memory(self, memory_id: str, note: str | None = None) -> bool:
+        if not self.enabled or not memory_id:
+            return False
+        try:
+            async with httpx.AsyncClient(timeout=5) as client:
+                r = await client.post(
+                    f"{self.base_url}/api/v1/memories/{memory_id}/confirm",
+                    json={"note": note or "Confirmed verbally by mother", "supersede_existing": True},
+                    headers=self._headers(),
+                )
+                return r.status_code == 200
+        except Exception:
+            return False
+
 
 class SakhieBrain(Brain):
     def __init__(self, *args, **kwargs):
@@ -103,6 +215,8 @@ class SakhieBrain(Brain):
         self.backend = ReminderBackendClient()
         self._active_reminder: dict[str, Any] | None = None
         self._caregiver_name: str | None = None
+        self._mother_id: str | None = None
+        self._pending_memory: dict[str, Any] | None = None
 
     async def on_session_start(self, session):
         await session.configure(
@@ -116,9 +230,10 @@ class SakhieBrain(Brain):
         if isinstance(init, dict) and init.get("caregiver_name"):
             self._caregiver_name = str(init["caregiver_name"])
         if mother_id:
+            self._mother_id = str(mother_id)
             if not self._caregiver_name:
-                self._caregiver_name = await self.backend.fetch_caregiver_name(str(mother_id))
-            due = await self.backend.fetch_due_reminders(str(mother_id))
+                self._caregiver_name = await self.backend.fetch_caregiver_name(self._mother_id)
+            due = await self.backend.fetch_due_reminders(self._mother_id)
             if due:
                 self._active_reminder = due[0]
                 await self.backend.emit_event(
@@ -150,6 +265,28 @@ class SakhieBrain(Brain):
     async def on_user_message(self, session, message):
         yield SpeechStart()
         who = self._caregiver_name or "your family"
+
+        # 1. Pending memory confirmation takes priority if one was just asked
+        if self._pending_memory:
+            decision = classify_memory_confirmation(message.text)
+            if decision == "confirm":
+                mem_id = str(self._pending_memory["id"])
+                saved = await self.backend.confirm_memory(mem_id, note=f"Mother said: {message.text}")
+                content = self._pending_memory.get("content", "that")
+                self._pending_memory = None
+                if saved:
+                    yield SpeechChunk(f"Okay Amma... I will remember: {content}")
+                else:
+                    yield SpeechChunk("I am sorry Amma, I could not save that memory right now.")
+                yield SpeechEnd()
+                return
+            if decision == "reject":
+                self._pending_memory = None
+                yield SpeechChunk("Of course Amma... I will not save that.")
+                yield SpeechEnd()
+                return
+
+        # 2. Active reminder verbal response
         if self._active_reminder:
             event_type = classify_reminder_response(message.text)
             if event_type:
@@ -174,6 +311,41 @@ class SakhieBrain(Brain):
                 yield SpeechEnd()
                 return
 
+        # 3. Grounded memory retrieval query
+        if is_memory_query(message.text):
+            if self._mother_id and self.backend.enabled:
+                items = await self.backend.retrieve_memories(self._mother_id, message.text)
+                if items:
+                    yield SpeechChunk(f"You told me earlier, Amma... {items[0]['content']}")
+                else:
+                    yield SpeechChunk("I don't have a confirmed memory saved about that yet, Amma. You can tell me and I will ask before remembering it.")
+            else:
+                yield SpeechChunk("I don't have a confirmed memory saved about that yet, Amma.")
+            yield SpeechEnd()
+            return
+
+        # 4. Controlled memory candidate extraction (always asks confirmation!)
+        candidate = extract_memory_candidate(message.text)
+        if candidate and self._mother_id and self.backend.enabled:
+            res = await self.backend.create_memory_candidate(
+                self._mother_id,
+                candidate["category"],
+                candidate["content"],
+                source_note="Heard during voice conversation",
+            )
+            if res and not res.get("duplicate") and res.get("memory"):
+                self._pending_memory = res["memory"]
+                if res.get("contradiction_of_id"):
+                    yield SpeechChunk(
+                        f"I remember something different earlier, Amma. Would you like me to update that and remember: {candidate['content']}?"
+                    )
+                else:
+                    yield SpeechChunk(
+                        f"Okay Amma... Would you like me to remember that: {candidate['content']}?"
+                    )
+                yield SpeechEnd()
+                return
+
         yield SpeechChunk("I heard you say... " + message.text)
         yield SpeechEnd()
 
@@ -181,7 +353,7 @@ class SakhieBrain(Brain):
 async def main():
     await serve(
         SakhieBrain,
-        version="0.2.0",
+        version="0.3.0",
         cortex_url=os.environ["VOQALIZE_CORTEX_URL"],
         api_key=os.environ["VOQALIZE_AGENT_SECRET"],
     )
