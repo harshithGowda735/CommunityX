@@ -4,6 +4,7 @@ import android.app.SearchManager
 import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
+import android.net.Uri
 import android.provider.MediaStore
 import android.view.KeyEvent
 
@@ -15,46 +16,49 @@ data class PlaybackState(
 
 /**
  * Executes validated music playback actions using supported Android device APIs.
- * Never claims success unless a real Android media handler accepts the intent.
+ * Never claims success unless a real Android media handler or YouTube search opens.
  */
 object PlaybackExecutor {
     fun playQuery(context: Context, query: String): PlaybackState {
-        return try {
-            val intent = Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).apply {
+        // 1. Try native Android media voice search (Spotify / YT Music / local player)
+        try {
+            val mediaIntent = Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).apply {
                 putExtra(MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*")
                 putExtra(SearchManager.QUERY, query)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            if (intent.resolveActivity(context.packageManager) != null) {
-                context.startActivity(intent)
-                PlaybackState(
+            if (mediaIntent.resolveActivity(context.packageManager) != null) {
+                context.startActivity(mediaIntent)
+                return PlaybackState(
                     status = "playing",
                     label = query,
                     detail = "Opened on device media player",
                 )
-            } else {
-                val fallback = Intent(Intent.ACTION_VIEW).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                if (fallback.resolveActivity(context.packageManager) == null) {
-                    PlaybackState(
-                        status = "failed",
-                        label = query,
-                        detail = "No music app available on this device",
-                    )
-                } else {
-                    PlaybackState(
-                        status = "failed",
-                        label = query,
-                        detail = "No media player supports voice search for this track",
-                    )
-                }
             }
+        } catch (_: Exception) {
+            // Fall through to YouTube search
+        }
+
+        // 2. Fallback: open YouTube / browser search results for the song or bhajan
+        return try {
+            val encoded = Uri.encode(query)
+            val ytIntent = Intent(
+                Intent.ACTION_VIEW,
+                Uri.parse("https://www.youtube.com/results?search_query=$encoded"),
+            ).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(ytIntent)
+            PlaybackState(
+                status = "playing",
+                label = query,
+                detail = "Opened in YouTube / media browser",
+            )
         } catch (e: Exception) {
             PlaybackState(
                 status = "failed",
                 label = query,
-                detail = e.message ?: "Unable to start playback",
+                detail = e.message ?: "No media app available on this device",
             )
         }
     }
