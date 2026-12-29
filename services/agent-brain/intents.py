@@ -31,19 +31,23 @@ def parse_everyday_intent(text: str, caregiver_name: str | None = None) -> Struc
     lang = _detect_language(cleaned)
     who = caregiver_name or "your family"
 
-    # 1. Stop music (EN / KN / HI)
-    if any(
+    # 1. Stop music (EN / KN / HI — generous matching for noisy playback STT)
+    if re.search(r"\bstop\b", low) or any(
         p in low
         for p in (
-            "stop the music",
-            "stop music",
-            "stop playing",
-            "stop the song",
-            "stop bhajan",
-            "turn off music",
+            "turn off",
+            "close youtube",
+            "close music",
+            "quit music",
+            "enough music",
             "ನಿಲ್ಲಿಸು",
+            "ನಿಲ್ಲಿಸಿ",
+            "ನಿಲ್ಲು",
             "बंद करो",
+            "बंद कर",
+            "रोको",
             "band karo",
+            "bas karo",
         )
     ):
         return StructuredIntent(action_type="music.stop", language=lang)
