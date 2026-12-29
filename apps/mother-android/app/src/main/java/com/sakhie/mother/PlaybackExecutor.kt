@@ -1,10 +1,15 @@
 package com.sakhie.mother
 
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
 import android.net.Uri
+import android.os.Build
 import android.view.KeyEvent
+import androidx.core.app.NotificationCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -29,6 +34,64 @@ object PlaybackExecutor {
         .build()
 
     private val videoIdRegex = Regex("\"videoId\":\"([A-Za-z0-9_-]{11})\"")
+    private const val CHANNEL_ID = "sakhie_playback"
+    private const val NOTIFICATION_ID = 4401
+
+    private fun showPlayingNotification(context: Context, label: String) {
+        try {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val channel = NotificationChannel(
+                    CHANNEL_ID,
+                    "Music & Voice Return",
+                    NotificationManager.IMPORTANCE_LOW,
+                )
+                nm.createNotificationChannel(channel)
+            }
+            val returnIntent = Intent(context, MainActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            }
+            val pending = PendingIntent.getActivity(
+                context,
+                0,
+                returnIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+                .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+                .setContentTitle("Playing: $label")
+                .setContentText("Say 'stop the music' or tap to return")
+                .setOngoing(true)
+                .setContentIntent(pending)
+                .addAction(android.R.drawable.ic_media_pause, "Back to App", pending)
+                .build()
+            nm.notify(NOTIFICATION_ID, notification)
+        } catch (_: Exception) {
+            // Permission may not be granted on Android 13+; voice return still works
+        }
+    }
+
+    private fun clearPlayingNotification(context: Context) {
+        try {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.cancel(NOTIFICATION_ID)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun bringAppToFront(context: Context) {
+        try {
+            val intent = Intent(context, MainActivity::class.java).apply {
+                addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP
+                )
+            }
+            context.startActivity(intent)
+        } catch (_: Exception) {
+        }
+    }
 
     private fun resolveFirstYouTubeVideoId(query: String): String? {
         return try {
@@ -66,6 +129,7 @@ object PlaybackExecutor {
                     }
                     try {
                         context.startActivity(appIntent)
+                        showPlayingNotification(context, query)
                         return@withContext PlaybackState(
                             status = "playing",
                             label = query,
@@ -80,6 +144,7 @@ object PlaybackExecutor {
                             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         }
                         context.startActivity(webIntent)
+                        showPlayingNotification(context, query)
                         return@withContext PlaybackState(
                             status = "playing",
                             label = query,
@@ -115,8 +180,14 @@ object PlaybackExecutor {
     fun pause(context: Context, currentLabel: String): PlaybackState =
         dispatchMediaKey(context, KeyEvent.KEYCODE_MEDIA_PAUSE, "paused", currentLabel, "Paused playback")
 
-    fun stop(context: Context, currentLabel: String): PlaybackState =
-        dispatchMediaKey(context, KeyEvent.KEYCODE_MEDIA_STOP, "stopped", currentLabel, "Stopped playback")
+    fun stop(context: Context, currentLabel: String): PlaybackState {
+        // Dispatch both pause and stop so YouTube reliably stops playback, then return to app
+        dispatchMediaKey(context, KeyEvent.KEYCODE_MEDIA_PAUSE, "stopped", currentLabel, "Stopped playback")
+        val stopped = dispatchMediaKey(context, KeyEvent.KEYCODE_MEDIA_STOP, "stopped", currentLabel, "Stopped playback")
+        clearPlayingNotification(context)
+        bringAppToFront(context)
+        return stopped
+    }
 
     private fun dispatchMediaKey(
         context: Context,
