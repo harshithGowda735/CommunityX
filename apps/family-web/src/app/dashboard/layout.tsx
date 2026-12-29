@@ -75,7 +75,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
         <aside
           className={`${
             mobileOpen ? "block" : "hidden"
-          } w-full shrink-0 rounded-3xl bg-[#315746] p-5 text-white md:block md:w-64`}
+          } w-full shrink-0 rounded-3xl bg-[#315746] p-5 text-white md:sticky md:top-5 md:block md:w-64 md:self-start`}
         >
           <div className="mb-7 hidden items-center gap-3 px-2 md:flex">
             <div className="grid size-10 place-items-center rounded-full bg-[#e9bb73] text-[#315746]">
