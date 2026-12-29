@@ -14,9 +14,32 @@ type ActivityPageResponse = {
   sharing_enabled: boolean;
 };
 
+type ActionItem = {
+  id: string;
+  action_type: string;
+  arguments: Record<string, unknown>;
+  status: string;
+  confirmation_required: boolean;
+  result_detail: string | null;
+  created_at: string;
+};
+
+type ActionsResponse = {
+  items: ActionItem[];
+  sharing_enabled: boolean;
+};
+
+function actionTone(status: string): "green" | "amber" | "red" | "slate" {
+  if (status === "playing" || status === "completed" || status === "authorized") return "green";
+  if (status === "loading" || status === "awaiting_confirmation" || status === "paused") return "amber";
+  if (status === "failed" || status === "denied") return "red";
+  return "slate";
+}
+
 export default function ActivityPage() {
   const { token, activeMotherId, activeMotherTimezone, lastEventTick } = useFamily();
   const [data, setData] = useState<ActivityPageResponse | null>(null);
+  const [actions, setActions] = useState<ActionsResponse | null>(null);
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -24,14 +47,18 @@ export default function ActivityPage() {
   useEffect(() => {
     if (!token || !activeMotherId) return;
     let active = true;
-    apiFetch<ActivityPageResponse>(
-      `/api/v1/activity?mother_id=${activeMotherId}&page=${page}&page_size=20`,
-      {},
-      token
-    )
-      .then((res) => {
+    Promise.all([
+      apiFetch<ActivityPageResponse>(
+        `/api/v1/activity?mother_id=${activeMotherId}&page=${page}&page_size=20`,
+        {},
+        token
+      ),
+      apiFetch<ActionsResponse>(`/api/v1/actions?mother_id=${activeMotherId}&limit=10`, {}, token),
+    ])
+      .then(([actRes, actionsRes]) => {
         if (active) {
-          setData(res);
+          setData(actRes);
+          setActions(actionsRes);
           setError(null);
         }
       })
@@ -65,9 +92,9 @@ export default function ActivityPage() {
     <div className="space-y-6">
       <header>
         <p className="text-sm font-medium text-[#a56f32]">Chronological feed</p>
-        <h1 className="mt-1 text-3xl font-semibold">Activity timeline</h1>
+        <h1 className="mt-1 text-3xl font-semibold">Activity & actions</h1>
         <p className="mt-1 text-sm text-[#657067]">
-          Only events permitted by mother&apos;s active consent settings are shown.
+          Only events and verified device actions permitted by mother&apos;s active consent settings are shown.
         </p>
       </header>
 
@@ -83,7 +110,39 @@ export default function ActivityPage() {
         </div>
       )}
 
-      <div className="space-y-3">
+      {actions && actions.sharing_enabled && actions.items.length > 0 && (
+        <section className="space-y-3">
+          <h2 className="text-lg font-semibold text-[#27372f]">Device & voice actions</h2>
+          {actions.items.map((act) => {
+            const label =
+              typeof act.arguments.query === "string"
+                ? act.arguments.query
+                : typeof act.arguments.target === "string"
+                ? act.arguments.target
+                : act.action_type.replaceAll(".", " ");
+            return (
+              <article
+                key={act.id}
+                className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#e4dccb] bg-[#fffdf8] px-5 py-4"
+              >
+                <div>
+                  <p className="text-base font-medium text-[#27372f]">
+                    {act.action_type.replaceAll(".", " · ")} — {label}
+                  </p>
+                  <p className="mt-1 text-xs text-[#657067]">
+                    {formatInTimezone(act.created_at, activeMotherTimezone)}
+                    {act.result_detail ? ` • ${act.result_detail}` : ""}
+                  </p>
+                </div>
+                <StatusBadge label={act.status} tone={actionTone(act.status)} />
+              </article>
+            );
+          })}
+        </section>
+      )}
+
+      <section className="space-y-3">
+        <h2 className="text-lg font-semibold text-[#27372f]">Activity timeline</h2>
         {loading && !data ? (
           <div className="rounded-2xl bg-[#fffdf8] p-6 text-[#657067]">Loading activity...</div>
         ) : data && data.items.length === 0 ? (
@@ -106,7 +165,7 @@ export default function ActivityPage() {
             </article>
           ))
         )}
-      </div>
+      </section>
 
       {data && data.total > data.page_size && (
         <div className="flex items-center justify-between pt-2 text-sm">

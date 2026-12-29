@@ -64,6 +64,7 @@ import com.sakhie.mother.ui.SakhieTheme
 import com.voqalize.android.VoqalizeClient
 import com.voqalize.android.VoqalizeOptions
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -117,6 +118,7 @@ class MainActivity : ComponentActivity() {
         val reminders = mutableStateOf<List<MotherReminder>>(emptyList())
         val memories = mutableStateOf<List<MotherMemory>>(emptyList())
         val memorySharing = mutableStateOf(false)
+        val playbackState = mutableStateOf(PlaybackState())
 
         voiceClient = VoqalizeClient(this, VoqalizeOptions())
 
@@ -146,6 +148,18 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                // Poll backend for authorized Gate 4 device actions (music.play/pause/stop)
+                LaunchedEffect(motherId.value, motherToken.value) {
+                    val mid = motherId.value
+                    val tok = motherToken.value
+                    if (!mid.isNullOrBlank() && !tok.isNullOrBlank()) {
+                        while (true) {
+                            pollAndExecuteActions(mid, tok, playbackState)
+                            delay(4000)
+                        }
+                    }
+                }
+
                 val greeting = timeGreeting(motherName.value)
                 val who = caregiverName.value ?: "your family"
 
@@ -165,6 +179,10 @@ class MainActivity : ComponentActivity() {
                             isConnected = isConnected.value,
                             isConnecting = isConnecting.value,
                             nextReminder = reminders.value.firstOrNull { it.status == "scheduled" || it.status == "delivered" },
+                            playbackState = playbackState.value,
+                            onStopPlayback = {
+                                playbackState.value = PlaybackExecutor.stop(this@MainActivity, playbackState.value.label)
+                            },
                             onTalkClick = { micPermission.launch(Manifest.permission.RECORD_AUDIO) },
                             onEndClick = { endVoice(statusText, isConnected, voiceClient, caregiverName.value) },
                             onScanQrClick = { scanFamilyQr(statusText, caregiverName, motherId, motherToken, motherName) },
@@ -245,6 +263,59 @@ class MainActivity : ComponentActivity() {
     private fun apiBase(): String =
         prefs.getString("api_base_url", null)?.takeIf { it.isNotBlank() }?.trimEnd('/')
             ?: BuildConfig.SAKHIE_API_BASE_URL.trimEnd('/')
+
+    private suspend fun pollAndExecuteActions(
+        motherId: String,
+        token: String,
+        playbackOut: MutableState<PlaybackState>,
+    ) = withContext(Dispatchers.IO) {
+        try {
+            val req = Request.Builder()
+                .url("${apiBase()}/api/v1/actions/pending?mother_id=$motherId")
+                .header("Authorization", "Bearer $token")
+                .build()
+            http.newCall(req).execute().use { res ->
+                if (!res.isSuccessful) return@use
+                val items = JSONObject(res.body?.string().orEmpty()).optJSONArray("items") ?: JSONArray()
+                for (i in 0 until items.length()) {
+                    val obj = items.getJSONObject(i)
+                    val actionId = obj.getString("id")
+                    val actionType = obj.getString("action_type")
+                    val args = obj.optJSONObject("arguments") ?: JSONObject()
+
+                    reportActionStatus(token, actionId, "loading", "Starting on device")
+                    val result = withContext(Dispatchers.Main) {
+                        when (actionType) {
+                            "music.play" -> PlaybackExecutor.playQuery(this@MainActivity, args.optString("query", "devotional music"))
+                            "music.pause" -> PlaybackExecutor.pause(this@MainActivity, playbackOut.value.label)
+                            "music.stop" -> PlaybackExecutor.stop(this@MainActivity, playbackOut.value.label)
+                            else -> PlaybackState("failed", actionType, "Unsupported device action")
+                        }.also { playbackOut.value = it }
+                    }
+                    reportActionStatus(token, actionId, result.status, result.detail)
+                }
+            }
+        } catch (_: Exception) {
+            // Stay quiet when offline
+        }
+    }
+
+    private fun reportActionStatus(token: String, actionId: String, status: String, detail: String) {
+        try {
+            val body = JSONObject()
+                .put("status", status)
+                .put("result_detail", detail)
+                .toString()
+                .toRequestBody("application/json".toMediaType())
+            val req = Request.Builder()
+                .url("${apiBase()}/api/v1/actions/$actionId/status")
+                .header("Authorization", "Bearer $token")
+                .post(body)
+                .build()
+            http.newCall(req).execute().close()
+        } catch (_: Exception) {
+        }
+    }
 
     private fun refreshReminders(
         motherId: String,
@@ -606,6 +677,8 @@ private fun HomeScreen(
     isConnected: Boolean,
     isConnecting: Boolean,
     nextReminder: MotherReminder?,
+    playbackState: PlaybackState,
+    onStopPlayback: () -> Unit,
     onTalkClick: () -> Unit,
     onEndClick: () -> Unit,
     onScanQrClick: () -> Unit,
@@ -691,6 +764,44 @@ private fun HomeScreen(
         }
 
         Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (playbackState.status != "idle") {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = SakhiePalette.BotanicalSoft),
+                    border = BorderStroke(1.dp, SakhiePalette.BorderWarm),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = playbackState.status.replaceFirstChar { it.uppercase() },
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (playbackState.status == "failed") SakhiePalette.AlertRed else SakhiePalette.Botanical,
+                            )
+                            Text(
+                                text = playbackState.label.ifBlank { playbackState.detail },
+                                style = MaterialTheme.typography.bodyLarge,
+                            )
+                        }
+                        if (playbackState.status == "playing" || playbackState.status == "loading") {
+                            OutlinedButton(
+                                onClick = onStopPlayback,
+                                modifier = Modifier.height(48.dp),
+                            ) {
+                                Text("Stop", color = SakhiePalette.Botanical)
+                            }
+                        }
+                    }
+                }
+            }
+
             if (nextReminder != null) {
                 Card(
                     modifier = Modifier.fillMaxWidth(),

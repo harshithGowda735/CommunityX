@@ -222,6 +222,26 @@ class MemoryEvent(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC), index=True)
 
 
+class ActionExecution(Base):
+    __tablename__ = "action_executions"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    mother_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
+    requested_by_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), nullable=False)
+    voice_session_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("voice_sessions.id"), nullable=True)
+    action_type: Mapped[str] = mapped_column(String(48), nullable=False, index=True)
+    arguments_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    authorization_result: Mapped[str] = mapped_column(String(32), nullable=False, default="authorized")
+    confirmation_required: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="proposed", index=True)
+    result_detail: Mapped[str | None] = mapped_column(Text, nullable=True)
+    idempotency_key: Mapped[str | None] = mapped_column(String(128), unique=True, nullable=True)
+    audit_event_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("audit_events.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC), index=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
+
+
 class AuditEvent(Base):
     __tablename__ = "audit_events"
 

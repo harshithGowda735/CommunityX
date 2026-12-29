@@ -15,6 +15,37 @@ from brain import (
     extract_memory_candidate,
     is_memory_query,
 )
+from intents import parse_everyday_intent
+
+
+def test_multilingual_everyday_intents():
+    # English devotional music
+    en_play = parse_everyday_intent("Play a Hanuman bhajan", caregiver_name="Harshith")
+    assert en_play is not None and en_play.action_type == "music.play"
+    assert "Hanuman bhajan" in en_play.arguments["query"]
+
+    # Ambiguous music request asks clarification
+    amb = parse_everyday_intent("I want to listen to music")
+    assert amb is not None and amb.needs_clarification is True
+
+    # Kannada & Hindi music requests
+    kn = parse_everyday_intent("ಹನುಮಾನ್ ಭಜನೆ ಹಾಕು")
+    assert kn is not None and kn.action_type == "music.play" and kn.language == "kn"
+    hi = parse_everyday_intent("हनुमान भजन बजाओ")
+    assert hi is not None and hi.action_type == "music.play" and hi.language == "hi"
+
+    # Stop music (EN / KN / HI)
+    assert parse_everyday_intent("Stop the music").action_type == "music.stop"
+    assert parse_everyday_intent("ಸಂಗೀತ ನಿಲ್ಲಿಸು").action_type == "music.stop"
+    assert parse_everyday_intent("गाना बंद करो").action_type == "music.stop"
+
+    # Call request always requires explicit confirmation
+    call = parse_everyday_intent("I want to talk to my son", caregiver_name="Harshith")
+    assert call is not None and call.action_type == "family.call_request"
+    assert call.requires_confirmation is True
+
+    # Help
+    assert parse_everyday_intent("Can you help me with something?").action_type == "assistant.help"
 
 
 def test_classify_reminder_response():

@@ -10,6 +10,7 @@ from dotenv import load_dotenv
 from sqlalchemy import text
 
 from db import engine
+from actions_router import router as actions_router
 from gate2_router import router as gate2_router
 from memory_router import router as memory_router
 
@@ -34,6 +35,7 @@ app.add_middleware(
 )
 app.include_router(gate2_router)
 app.include_router(memory_router)
+app.include_router(actions_router)
 
 
 @app.get("/health")

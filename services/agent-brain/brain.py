@@ -7,6 +7,8 @@ import httpx
 from voqalize.sdk import Brain, SpeechChunk, SpeechEnd, SpeechStart, serve
 from voqalize.sdk.wire import Config, SttConfig, TtsConfig
 
+from intents import parse_everyday_intent
+
 SENSITIVE_KEYWORDS = ("otp", "password", "pin", "cvv", "bank account", "upi", "aadhaar", "pan card")
 
 
@@ -208,6 +210,30 @@ class ReminderBackendClient:
         except Exception:
             return False
 
+    async def propose_action(
+        self,
+        mother_id: str,
+        action_type: str,
+        arguments: dict[str, Any],
+    ) -> dict[str, Any] | None:
+        if not self.enabled or not mother_id:
+            return None
+        try:
+            async with httpx.AsyncClient(timeout=5) as client:
+                r = await client.post(
+                    f"{self.base_url}/api/v1/actions/propose",
+                    json={
+                        "mother_id": mother_id,
+                        "action_type": action_type,
+                        "arguments": arguments,
+                        "idempotency_key": f"{mother_id}:{action_type}:{uuid.uuid4()}",
+                    },
+                    headers=self._headers(),
+                )
+                return r.json() if r.status_code == 201 else None
+        except Exception:
+            return None
+
 
 class SakhieBrain(Brain):
     def __init__(self, *args, **kwargs):
@@ -324,7 +350,50 @@ class SakhieBrain(Brain):
             yield SpeechEnd()
             return
 
-        # 4. Controlled memory candidate extraction (always asks confirmation!)
+        # 4. Everyday assistance & music intents (Gate 4 — structured, never faked!)
+        intent = parse_everyday_intent(message.text, caregiver_name=self._caregiver_name)
+        if intent is not None:
+            if intent.needs_clarification and intent.clarification_prompt:
+                yield SpeechChunk(intent.clarification_prompt)
+                yield SpeechEnd()
+                return
+            if intent.action_type == "music.play":
+                query = str(intent.arguments.get("query", "music"))
+                if self._mother_id and self.backend.enabled:
+                    action = await self.backend.propose_action(self._mother_id, "music.play", intent.arguments)
+                    if action:
+                        yield SpeechChunk(
+                            f"Okay Amma... I am asking your phone to open {query} now. I will wait for your phone to start playing."
+                        )
+                    else:
+                        yield SpeechChunk(f"I could not reach your phone player right now for {query}, Amma.")
+                else:
+                    yield SpeechChunk(f"I cannot start playback right now because the phone player is not connected, Amma.")
+                yield SpeechEnd()
+                return
+            if intent.action_type in ("music.stop", "music.pause"):
+                if self._mother_id and self.backend.enabled:
+                    await self.backend.propose_action(self._mother_id, intent.action_type, {})
+                verb = "stop" if intent.action_type == "music.stop" else "pause"
+                yield SpeechChunk(f"Okay Amma... Asking your phone to {verb} the music.")
+                yield SpeechEnd()
+                return
+            if intent.action_type == "family.call_request":
+                if self._mother_id and self.backend.enabled:
+                    await self.backend.propose_action(self._mother_id, "family.call_request", intent.arguments)
+                yield SpeechChunk(
+                    f"Would you like me to prepare a call request to {who}? I will only do that after you confirm on your phone."
+                )
+                yield SpeechEnd()
+                return
+            if intent.action_type == "assistant.help":
+                yield SpeechChunk(
+                    f"I am right here with you, Amma. You can ask me to play a Hanuman bhajan, stop the music, check reminders from {who}, or remember something important for you."
+                )
+                yield SpeechEnd()
+                return
+
+        # 5. Controlled memory candidate extraction (always asks confirmation!)
         candidate = extract_memory_candidate(message.text)
         if candidate and self._mother_id and self.backend.enabled:
             res = await self.backend.create_memory_candidate(
@@ -353,7 +422,7 @@ class SakhieBrain(Brain):
 async def main():
     await serve(
         SakhieBrain,
-        version="0.3.0",
+        version="0.4.0",
         cortex_url=os.environ["VOQALIZE_CORTEX_URL"],
         api_key=os.environ["VOQALIZE_AGENT_SECRET"],
     )
