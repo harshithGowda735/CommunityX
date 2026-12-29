@@ -1,12 +1,15 @@
 package com.sakhie.mother
 
-import android.app.SearchManager
 import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
 import android.net.Uri
-import android.provider.MediaStore
 import android.view.KeyEvent
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.util.concurrent.TimeUnit
 
 data class PlaybackState(
     val status: String = "idle", // idle | loading | playing | paused | stopped | failed
@@ -15,51 +18,96 @@ data class PlaybackState(
 )
 
 /**
- * Executes validated music playback actions using supported Android device APIs.
- * Never claims success unless a real Android media handler or YouTube search opens.
+ * Resolves the top playable YouTube video for a voice query and launches it directly
+ * via the YouTube app (vnd.youtube:<id>) so playback starts immediately without showing
+ * a manual search results list.
  */
 object PlaybackExecutor {
-    fun playQuery(context: Context, query: String): PlaybackState {
-        // 1. Try native Android media voice search (Spotify / YT Music / local player)
-        try {
-            val mediaIntent = Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).apply {
-                putExtra(MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*")
-                putExtra(SearchManager.QUERY, query)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            if (mediaIntent.resolveActivity(context.packageManager) != null) {
-                context.startActivity(mediaIntent)
-                return PlaybackState(
-                    status = "playing",
-                    label = query,
-                    detail = "Opened on device media player",
-                )
-            }
-        } catch (_: Exception) {
-            // Fall through to YouTube search
-        }
+    private val http = OkHttpClient.Builder()
+        .connectTimeout(5, TimeUnit.SECONDS)
+        .readTimeout(6, TimeUnit.SECONDS)
+        .build()
 
-        // 2. Fallback: open YouTube / browser search results for the song or bhajan
+    private val videoIdRegex = Regex("\"videoId\":\"([A-Za-z0-9_-]{11})\"")
+
+    private fun resolveFirstYouTubeVideoId(query: String): String? {
         return try {
             val encoded = Uri.encode(query)
-            val ytIntent = Intent(
-                Intent.ACTION_VIEW,
-                Uri.parse("https://www.youtube.com/results?search_query=$encoded"),
-            ).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val req = Request.Builder()
+                .url("https://www.youtube.com/results?search_query=$encoded")
+                .header(
+                    "User-Agent",
+                    "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36",
+                )
+                .build()
+            http.newCall(req).execute().use { res ->
+                if (!res.isSuccessful) return@use null
+                val html = res.body?.string().orEmpty()
+                videoIdRegex.find(html)?.groupValues?.getOrNull(1)
             }
-            context.startActivity(ytIntent)
-            PlaybackState(
-                status = "playing",
-                label = query,
-                detail = "Opened in YouTube / media browser",
-            )
-        } catch (e: Exception) {
-            PlaybackState(
-                status = "failed",
-                label = query,
-                detail = e.message ?: "No media app available on this device",
-            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    suspend fun playQuery(context: Context, query: String): PlaybackState {
+        val videoId = withContext(Dispatchers.IO) {
+            resolveFirstYouTubeVideoId(query)
+        }
+        return withContext(Dispatchers.Main) {
+            try {
+                if (!videoId.isNullOrBlank()) {
+                    val appIntent = Intent(
+                        Intent.ACTION_VIEW,
+                        Uri.parse("vnd.youtube:$videoId"),
+                    ).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    try {
+                        context.startActivity(appIntent)
+                        return@withContext PlaybackState(
+                            status = "playing",
+                            label = query,
+                            detail = "Playing in YouTube ($videoId)",
+                        )
+                    } catch (_: Exception) {
+                        // Fall back to HTTPS watch URL
+                        val webIntent = Intent(
+                            Intent.ACTION_VIEW,
+                            Uri.parse("https://www.youtube.com/watch?v=$videoId"),
+                        ).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        context.startActivity(webIntent)
+                        return@withContext PlaybackState(
+                            status = "playing",
+                            label = query,
+                            detail = "Playing in browser ($videoId)",
+                        )
+                    }
+                }
+
+                // Fallback: open search results if videoId could not be resolved
+                val encoded = Uri.encode(query)
+                val searchIntent = Intent(
+                    Intent.ACTION_VIEW,
+                    Uri.parse("https://www.youtube.com/results?search_query=$encoded"),
+                ).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(searchIntent)
+                PlaybackState(
+                    status = "playing",
+                    label = query,
+                    detail = "Opened YouTube search",
+                )
+            } catch (e: Exception) {
+                PlaybackState(
+                    status = "failed",
+                    label = query,
+                    detail = e.message ?: "Unable to start playback",
+                )
+            }
         }
     }
 

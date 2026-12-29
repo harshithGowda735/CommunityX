@@ -277,23 +277,29 @@ class MainActivity : ComponentActivity() {
             http.newCall(req).execute().use { res ->
                 if (!res.isSuccessful) return@use
                 val items = JSONObject(res.body?.string().orEmpty()).optJSONArray("items") ?: JSONArray()
-                for (i in 0 until items.length()) {
-                    val obj = items.getJSONObject(i)
-                    val actionId = obj.getString("id")
-                    val actionType = obj.getString("action_type")
-                    val args = obj.optJSONObject("arguments") ?: JSONObject()
+                if (items.length() == 0) return@use
 
-                    reportActionStatus(token, actionId, "loading", "Starting on device")
-                    val result = withContext(Dispatchers.Main) {
-                        when (actionType) {
-                            "music.play" -> PlaybackExecutor.playQuery(this@MainActivity, args.optString("query", "devotional music"))
-                            "music.pause" -> PlaybackExecutor.pause(this@MainActivity, playbackOut.value.label)
-                            "music.stop" -> PlaybackExecutor.stop(this@MainActivity, playbackOut.value.label)
-                            else -> PlaybackState("failed", actionType, "Unsupported device action")
-                        }.also { playbackOut.value = it }
-                    }
-                    reportActionStatus(token, actionId, result.status, result.detail)
+                // Execute only the latest action in a burst; mark older queued items skipped/stopped
+                val latestIndex = items.length() - 1
+                for (i in 0 until latestIndex) {
+                    val staleId = items.getJSONObject(i).getString("id")
+                    reportActionStatus(token, staleId, "stopped", "Superseded by newer request")
                 }
+
+                val obj = items.getJSONObject(latestIndex)
+                val actionId = obj.getString("id")
+                val actionType = obj.getString("action_type")
+                val args = obj.optJSONObject("arguments") ?: JSONObject()
+
+                reportActionStatus(token, actionId, "loading", "Starting on device")
+                val result = when (actionType) {
+                    "music.play" -> PlaybackExecutor.playQuery(this@MainActivity, args.optString("query", "Hanuman bhajan"))
+                    "music.pause" -> withContext(Dispatchers.Main) { PlaybackExecutor.pause(this@MainActivity, playbackOut.value.label) }
+                    "music.stop" -> withContext(Dispatchers.Main) { PlaybackExecutor.stop(this@MainActivity, playbackOut.value.label) }
+                    else -> PlaybackState("failed", actionType, "Unsupported device action")
+                }
+                withContext(Dispatchers.Main) { playbackOut.value = result }
+                reportActionStatus(token, actionId, result.status, result.detail)
             }
         } catch (_: Exception) {
             // Stay quiet when offline
