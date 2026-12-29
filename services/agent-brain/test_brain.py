@@ -48,6 +48,13 @@ def test_multilingual_everyday_intents():
     assert parse_everyday_intent("Can you help me with something?").action_type == "assistant.help"
 
 
+def test_groq_router_returns_none_without_key():
+    from llm_router import route_with_groq
+
+    result = asyncio.run(route_with_groq("nillisu", api_key=""))
+    assert result is None
+
+
 def test_classify_reminder_response():
     assert classify_reminder_response("Yes I took it, done") == "reminder.acknowledged"
     assert classify_reminder_response("Not yet, I haven't done it") == "reminder.not_completed"

@@ -8,6 +8,7 @@ from voqalize.sdk import Brain, SpeechChunk, SpeechEnd, SpeechStart, serve
 from voqalize.sdk.wire import Config, SttConfig, TtsConfig
 
 from intents import parse_everyday_intent
+from llm_router import route_with_groq
 
 SENSITIVE_KEYWORDS = ("otp", "password", "pin", "cvv", "bank account", "upi", "aadhaar", "pan card")
 
@@ -247,7 +248,7 @@ class SakhieBrain(Brain):
     async def on_session_start(self, session):
         await session.configure(
             Config(
-                stt=SttConfig(languages=["en-IN"], patience=7),
+                stt=SttConfig(model="audira-multi", languages=["en-IN", "kn", "hi"], patience=7),
                 tts=TtsConfig(language="en-IN", voice="aurivox-1/rohan"),
             )
         )
@@ -291,6 +292,114 @@ class SakhieBrain(Brain):
     async def on_user_message(self, session, message):
         yield SpeechStart()
         who = self._caregiver_name or "your family"
+
+        # 0. Multilingual LLM Tool Router (Groq) when GROQ_API_KEY is configured
+        routed = await route_with_groq(
+            message.text,
+            caregiver_name=self._caregiver_name,
+            active_reminder_title=self._active_reminder.get("title") if self._active_reminder else None,
+            pending_memory_content=self._pending_memory.get("content") if self._pending_memory else None,
+        )
+        if routed is not None:
+            action = routed.get("action")
+            spoken = str(routed.get("spoken_reply") or "").strip()
+
+            if action == "music.stop":
+                if self._mother_id and self.backend.enabled:
+                    await self.backend.propose_action(self._mother_id, "music.stop", {})
+                yield SpeechChunk(spoken or "Okay Amma... Stopping the music now.")
+                yield SpeechEnd()
+                return
+
+            if action == "music.pause":
+                if self._mother_id and self.backend.enabled:
+                    await self.backend.propose_action(self._mother_id, "music.pause", {})
+                yield SpeechChunk(spoken or "Okay Amma... Pausing the music.")
+                yield SpeechEnd()
+                return
+
+            if action == "music.play":
+                if routed.get("needs_clarification"):
+                    yield SpeechChunk(spoken or "What song or bhajan would you like to hear, Amma?")
+                    yield SpeechEnd()
+                    return
+                query = str(routed.get("query") or "Hanuman bhajan").strip()
+                category = str(routed.get("category") or "devotional")
+                if self._mother_id and self.backend.enabled:
+                    proposed = await self.backend.propose_action(
+                        self._mother_id, "music.play", {"query": query, "category": category}
+                    )
+                    if proposed:
+                        yield SpeechChunk(spoken or f"Okay Amma... Asking your phone to play {query}.")
+                    else:
+                        yield SpeechChunk(f"I could not reach your phone right now to play {query}, Amma.")
+                else:
+                    yield SpeechChunk("I cannot start playback right now because the phone player is not connected, Amma.")
+                yield SpeechEnd()
+                return
+
+            if action == "family.call_request":
+                if self._mother_id and self.backend.enabled:
+                    await self.backend.propose_action(self._mother_id, "family.call_request", {"target": who})
+                yield SpeechChunk(spoken or f"Would you like me to prepare a call request to {who}? I will only do that after you confirm.")
+                yield SpeechEnd()
+                return
+
+            if action in ("reminder.acknowledged", "reminder.not_completed", "reminder.repeat_requested", "reminder.unable_to_complete") and self._active_reminder:
+                rem_id = str(self._active_reminder["id"])
+                title = self._active_reminder.get("title", "your reminder")
+                await self.backend.emit_event(rem_id, action, note=f"Mother said: {message.text}")
+                if action in ("reminder.acknowledged", "reminder.unable_to_complete"):
+                    self._active_reminder = None
+                yield SpeechChunk(spoken or f"Okay Amma, I have updated {title} for {who}.")
+                yield SpeechEnd()
+                return
+
+            if action == "memory.confirm" and self._pending_memory:
+                mem_id = str(self._pending_memory["id"])
+                saved = await self.backend.confirm_memory(mem_id, note=f"Mother said: {message.text}")
+                content = self._pending_memory.get("content", "that")
+                self._pending_memory = None
+                yield SpeechChunk(spoken if saved else "I am sorry Amma, I could not save that right now.")
+                yield SpeechEnd()
+                return
+
+            if action == "memory.reject" and self._pending_memory:
+                self._pending_memory = None
+                yield SpeechChunk(spoken or "Of course Amma, I will not remember that.")
+                yield SpeechEnd()
+                return
+
+            if action == "memory.recall":
+                if self._mother_id and self.backend.enabled:
+                    q = str(routed.get("query") or message.text)
+                    items = await self.backend.retrieve_memories(self._mother_id, q)
+                    if items:
+                        yield SpeechChunk(f"You told me earlier, Amma... {items[0]['content']}")
+                    else:
+                        yield SpeechChunk("I don't have a confirmed memory saved about that yet, Amma.")
+                else:
+                    yield SpeechChunk("I don't have a confirmed memory saved about that yet, Amma.")
+                yield SpeechEnd()
+                return
+
+            if action == "memory.candidate":
+                content = str(routed.get("content") or message.text).strip()
+                cat = str(routed.get("category") or "preference")
+                if self._mother_id and self.backend.enabled:
+                    res = await self.backend.create_memory_candidate(
+                        self._mother_id, cat, content, source_note="Heard during voice conversation"
+                    )
+                    if res and not res.get("duplicate") and res.get("memory"):
+                        self._pending_memory = res["memory"]
+                        yield SpeechChunk(spoken or f"Okay Amma... Would you like me to remember that: {content}?")
+                        yield SpeechEnd()
+                        return
+
+            if spoken:
+                yield SpeechChunk(spoken)
+                yield SpeechEnd()
+                return
 
         # 1. Pending memory confirmation takes priority if one was just asked
         if self._pending_memory:
@@ -422,7 +531,7 @@ class SakhieBrain(Brain):
 async def main():
     await serve(
         SakhieBrain,
-        version="0.4.0",
+        version="0.5.0",
         cortex_url=os.environ["VOQALIZE_CORTEX_URL"],
         api_key=os.environ["VOQALIZE_AGENT_SECRET"],
     )
