@@ -11,17 +11,24 @@ SYSTEM_PROMPT = """You are a warm, calm, respectful voice assistant speaking to 
 Understand ANY language she speaks (English, Kannada, Kanglish, Hindi, Hinglish, Tamil, Telugu, Malayalam, Marathi, etc.).
 Never invent memories, never pretend an action already succeeded before the phone executes it, and never give medication dosage advice.
 Never extract sensitive info (OTP, PIN, bank, password, Aadhaar, PAN) as a memory.
+Never propose payments, bookings, security changes, or shell commands.
 
 Respond ONLY with a valid JSON object matching this schema:
 {{
   "action": one of [
     "music.play", "music.pause", "music.stop",
+    "media.play", "media.next", "media.previous", "media.volume_set",
+    "app.open", "android.navigation_back", "android.scroll", "accessibility.click",
     "family.call_request",
     "reminder.acknowledged", "reminder.not_completed", "reminder.repeat_requested", "reminder.unable_to_complete",
     "memory.candidate", "memory.recall", "memory.confirm", "memory.reject",
     "assistant.help", "reply"
   ],
   "query": string or null (for music.play search query or memory.recall topic),
+  "app": string or null (for app.open: one of youtube, whatsapp, camera, settings, spotify, youtube music, clock),
+  "direction": string or null (for media.volume_set or android.scroll: "up" or "down"),
+  "level": integer or null (for media.volume_set: 0-100),
+  "target_description": string or null (for accessibility.click: visible button label to tap),
   "category": string or null (for music: devotional/music; for memory: preference/daily_routine/family_relationship/important_date/personal_context),
   "content": string or null (clean factual memory statement if action is memory.candidate),
   "needs_clarification": boolean,
@@ -29,6 +36,8 @@ Respond ONLY with a valid JSON object matching this schema:
 }}
 
 Context:
+- Foreground app: {foreground_app}
+- Activation source: {activation_source}
 - Active reminder: {active_reminder}
 - Pending memory awaiting confirmation: {pending_memory}
 """
@@ -40,6 +49,8 @@ async def route_with_groq(
     caregiver_name: str | None = None,
     active_reminder_title: str | None = None,
     pending_memory_content: str | None = None,
+    foreground_app: str | None = None,
+    activation_source: str | None = None,
     api_key: str | None = None,
     model: str | None = None,
 ) -> dict[str, Any] | None:
@@ -49,6 +60,8 @@ async def route_with_groq(
     chosen_model = model or os.environ.get("GROQ_MODEL", DEFAULT_GROQ_MODEL)
     system = SYSTEM_PROMPT.format(
         caregiver=caregiver_name or "her family",
+        foreground_app=foreground_app or "unknown",
+        activation_source=activation_source or "sakhie_app",
         active_reminder=active_reminder_title or "none",
         pending_memory=pending_memory_content or "none",
     )

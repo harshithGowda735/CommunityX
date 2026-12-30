@@ -55,6 +55,24 @@ def test_groq_router_returns_none_without_key():
     assert result is None
 
 
+def test_gate4a_system_prompt_includes_context_and_safety():
+    from llm_router import SYSTEM_PROMPT
+
+    rendered = SYSTEM_PROMPT.format(
+        caregiver="Harshith",
+        foreground_app="com.google.android.youtube",
+        activation_source="floating_bubble",
+        active_reminder="none",
+        pending_memory="none",
+    )
+    assert "com.google.android.youtube" in rendered
+    assert "floating_bubble" in rendered
+    assert "app.open" in rendered
+    assert "media.volume_set" in rendered
+    assert "android.navigation_back" in rendered
+    assert "Never propose payments" in rendered
+
+
 def test_classify_reminder_response():
     assert classify_reminder_response("Yes I took it, done") == "reminder.acknowledged"
     assert classify_reminder_response("Not yet, I haven't done it") == "reminder.not_completed"

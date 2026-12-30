@@ -244,6 +244,8 @@ class SakhieBrain(Brain):
         self._caregiver_name: str | None = None
         self._mother_id: str | None = None
         self._pending_memory: dict[str, Any] | None = None
+        self._foreground_app: str | None = None
+        self._activation_source: str | None = None
 
     async def on_session_start(self, session):
         await session.configure(
@@ -254,8 +256,13 @@ class SakhieBrain(Brain):
         )
         init = getattr(session, "init", None) or {}
         mother_id = init.get("mother_id") if isinstance(init, dict) else None
-        if isinstance(init, dict) and init.get("caregiver_name"):
-            self._caregiver_name = str(init["caregiver_name"])
+        if isinstance(init, dict):
+            if init.get("caregiver_name"):
+                self._caregiver_name = str(init["caregiver_name"])
+            if init.get("foreground_app"):
+                self._foreground_app = str(init["foreground_app"])
+            if init.get("activation_source"):
+                self._activation_source = str(init["activation_source"])
         if mother_id:
             self._mother_id = str(mother_id)
             if not self._caregiver_name:
@@ -299,10 +306,75 @@ class SakhieBrain(Brain):
             caregiver_name=self._caregiver_name,
             active_reminder_title=self._active_reminder.get("title") if self._active_reminder else None,
             pending_memory_content=self._pending_memory.get("content") if self._pending_memory else None,
+            foreground_app=self._foreground_app,
+            activation_source=self._activation_source,
         )
         if routed is not None:
             action = routed.get("action")
             spoken = str(routed.get("spoken_reply") or "").strip()
+
+            if action == "app.open":
+                app_name = str(routed.get("app") or routed.get("query") or "").strip().lower()
+                if app_name and self._mother_id and self.backend.enabled:
+                    proposed = await self.backend.propose_action(
+                        self._mother_id, "app.open", {"package_name": app_name}
+                    )
+                    if proposed:
+                        yield SpeechChunk(spoken or f"Okay Amma... Opening {app_name} on your phone.")
+                    else:
+                        yield SpeechChunk(f"I cannot open {app_name} right now, Amma.")
+                else:
+                    yield SpeechChunk("I am not sure which app you want to open, Amma.")
+                yield SpeechEnd()
+                return
+
+            if action in ("media.play", "media.next", "media.previous"):
+                if self._mother_id and self.backend.enabled:
+                    await self.backend.propose_action(self._mother_id, action, {})
+                yield SpeechChunk(spoken or "Okay Amma, updating playback.")
+                yield SpeechEnd()
+                return
+
+            if action == "media.volume_set":
+                args: dict[str, Any] = {}
+                if isinstance(routed.get("level"), int):
+                    args["level"] = max(0, min(100, routed["level"]))
+                elif routed.get("direction") in ("up", "down"):
+                    args["direction"] = routed["direction"]
+                else:
+                    args["direction"] = "up"
+                if self._mother_id and self.backend.enabled:
+                    await self.backend.propose_action(self._mother_id, "media.volume_set", args)
+                yield SpeechChunk(spoken or "Okay Amma, adjusting the volume.")
+                yield SpeechEnd()
+                return
+
+            if action == "android.navigation_back":
+                if self._mother_id and self.backend.enabled:
+                    await self.backend.propose_action(self._mother_id, "android.navigation_back", {})
+                yield SpeechChunk(spoken or "Okay Amma, going back.")
+                yield SpeechEnd()
+                return
+
+            if action == "android.scroll":
+                direction = routed.get("direction") if routed.get("direction") in ("up", "down") else "down"
+                if self._mother_id and self.backend.enabled:
+                    await self.backend.propose_action(self._mother_id, "android.scroll", {"direction": direction})
+                yield SpeechChunk(spoken or f"Okay Amma, scrolling {direction}.")
+                yield SpeechEnd()
+                return
+
+            if action == "accessibility.click":
+                target_desc = str(routed.get("target_description") or "").strip()
+                if target_desc and self._mother_id and self.backend.enabled:
+                    await self.backend.propose_action(
+                        self._mother_id, "accessibility.click", {"target_description": target_desc}
+                    )
+                    yield SpeechChunk(spoken or f"Okay Amma, trying to tap {target_desc}.")
+                else:
+                    yield SpeechChunk("Which button would you like me to tap, Amma?")
+                yield SpeechEnd()
+                return
 
             if action == "music.stop":
                 if self._mother_id and self.backend.enabled:
@@ -531,7 +603,7 @@ class SakhieBrain(Brain):
 async def main():
     await serve(
         SakhieBrain,
-        version="0.5.0",
+        version="0.6.0",
         cortex_url=os.environ["VOQALIZE_CORTEX_URL"],
         api_key=os.environ["VOQALIZE_AGENT_SECRET"],
     )

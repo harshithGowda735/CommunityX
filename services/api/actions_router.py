@@ -28,9 +28,29 @@ AllowedActionType = Literal[
     "music.pause",
     "music.resume",
     "music.stop",
+    "media.play",
+    "media.pause",
+    "media.stop",
+    "media.next",
+    "media.previous",
+    "media.volume_set",
+    "app.open",
+    "android.navigation_back",
+    "android.scroll",
+    "accessibility.click",
     "assistant.help",
     "family.call_request",
 ]
+
+ALLOWED_APP_TARGETS = {
+    "youtube", "yt", "com.google.android.youtube",
+    "whatsapp", "wa", "com.whatsapp",
+    "spotify", "com.spotify.music",
+    "youtube music", "yt music", "com.google.android.apps.youtube.music",
+    "camera", "com.android.camera", "com.android.camera2",
+    "settings", "com.android.settings",
+    "clock", "alarm", "com.android.deskclock", "com.google.android.deskclock",
+}
 
 CONSEQUENTIAL_ACTIONS = {"family.call_request"}
 
@@ -127,7 +147,7 @@ def propose_action(
         if existing is not None:
             return _action_out(existing)
 
-    # Validate music.play query argument and resolve playable YouTube videoId server-side
+    # Validate action-specific arguments against strict allowlists
     clean_args = dict(payload.arguments)
     if payload.action_type == "music.play":
         query = str(clean_args.get("query", "")).strip()
@@ -139,6 +159,30 @@ def propose_action(
             if video_id:
                 clean_args["video_id"] = video_id
                 clean_args["watch_url"] = f"https://www.youtube.com/watch?v={video_id}"
+    elif payload.action_type == "app.open":
+        target = str(clean_args.get("package_name") or clean_args.get("app") or "").strip().lower()
+        if not target or target not in ALLOWED_APP_TARGETS:
+            raise HTTPException(status_code=400, detail="Requested app is not in the supported safe allowlist.")
+        clean_args["package_name"] = target
+    elif payload.action_type == "media.volume_set":
+        level = clean_args.get("level")
+        direction = clean_args.get("direction")
+        if level is not None:
+            if not isinstance(level, (int, float)) or not (0 <= int(level) <= 100):
+                raise HTTPException(status_code=400, detail="Volume level must be between 0 and 100.")
+            clean_args["level"] = int(level)
+        elif direction not in ("up", "down"):
+            raise HTTPException(status_code=400, detail="Provide 'level' (0-100) or 'direction' ('up'/'down').")
+    elif payload.action_type == "android.scroll":
+        direction = str(clean_args.get("direction", "down")).lower()
+        if direction not in ("up", "down"):
+            raise HTTPException(status_code=400, detail="Scroll direction must be 'up' or 'down'.")
+        clean_args["direction"] = direction
+    elif payload.action_type == "accessibility.click":
+        target_desc = str(clean_args.get("target_description", "")).strip()
+        if not target_desc:
+            raise HTTPException(status_code=400, detail="accessibility.click requires 'target_description'.")
+        clean_args["target_description"] = target_desc[:100]
 
     needs_confirm = payload.action_type in CONSEQUENTIAL_ACTIONS
     now = datetime.now(UTC)

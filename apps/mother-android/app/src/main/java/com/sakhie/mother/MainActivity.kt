@@ -59,6 +59,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.lifecycleScope
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
+import com.sakhie.mother.actions.AndroidAction
+import com.sakhie.mother.actions.AndroidActionGateway
 import com.sakhie.mother.ui.SakhiePalette
 import com.sakhie.mother.ui.SakhieTheme
 import com.voqalize.android.VoqalizeClient
@@ -292,18 +294,30 @@ class MainActivity : ComponentActivity() {
                 val args = obj.optJSONObject("arguments") ?: JSONObject()
 
                 reportActionStatus(token, actionId, "loading", "Starting on device")
-                val result = when (actionType) {
-                    "music.play" -> PlaybackExecutor.playQuery(
-                        this@MainActivity,
-                        args.optString("query", "Hanuman bhajan"),
-                        args.optString("video_id").takeIf { it.isNotBlank() },
-                    )
-                    "music.pause" -> withContext(Dispatchers.Main) { PlaybackExecutor.pause(this@MainActivity, playbackOut.value.label) }
-                    "music.stop" -> withContext(Dispatchers.Main) { PlaybackExecutor.stop(this@MainActivity, playbackOut.value.label) }
-                    else -> PlaybackState("failed", actionType, "Unsupported device action")
+                val action = AndroidAction(
+                    id = actionId,
+                    type = actionType,
+                    parameters = args,
+                )
+                val gatewayResult = AndroidActionGateway.execute(
+                    this@MainActivity,
+                    action,
+                    currentMediaLabel = playbackOut.value.label,
+                )
+                val mappedStatus = when (gatewayResult.status) {
+                    "playing", "paused", "stopped", "completed", "failed", "loading" -> gatewayResult.status
+                    else -> "failed"
                 }
-                withContext(Dispatchers.Main) { playbackOut.value = result }
-                reportActionStatus(token, actionId, result.status, result.detail)
+                if (actionType.startsWith("music.") || actionType.startsWith("media.")) {
+                    withContext(Dispatchers.Main) {
+                        playbackOut.value = PlaybackState(
+                            status = mappedStatus,
+                            label = gatewayResult.label.ifBlank { gatewayResult.message },
+                            detail = gatewayResult.message,
+                        )
+                    }
+                }
+                reportActionStatus(token, actionId, mappedStatus, gatewayResult.message)
             }
         } catch (_: Exception) {
             // Stay quiet when offline
@@ -609,6 +623,12 @@ class MainActivity : ComponentActivity() {
                 val initObj = JSONObject().put("user_id", motherId ?: "mother-1")
                 if (!motherId.isNullOrBlank()) initObj.put("mother_id", motherId)
                 if (!caregiverName.isNullOrBlank()) initObj.put("caregiver_name", caregiverName)
+                SakhieAccessibilityService.currentForegroundPackage?.let {
+                    initObj.put("foreground_app", it)
+                }
+                intent?.getStringExtra("activation_source")?.let {
+                    initObj.put("activation_source", it)
+                }
 
                 val body = JSONObject().put("init", initObj).toString()
                     .toRequestBody("application/json".toMediaType())

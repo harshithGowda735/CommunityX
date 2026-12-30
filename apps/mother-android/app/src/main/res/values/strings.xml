@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Sakhie</string>
+    <string name="accessibility_service_description">Helps Sakhie perform navigation actions (like Go back, scroll, or tap a button) only when you explicitly ask by voice. Sakhie never reads private messages, passwords, or OTPs.</string>
+    <string name="quick_settings_tile_label">Talk to Sakhie</string>
+</resources>
