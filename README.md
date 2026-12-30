@@ -1,86 +1,102 @@
+# Sakhie
 
+Sakhie is a care-first, voice-first Android companion for elderly mothers, paired with a consent-authorized family dashboard for her son or daughter.
 
-Sakhie is a care-first, voice-first Android companion for elderly mothers, with a
-consent-authorized family dashboard and an independently controlled backend.
+> **A little presence, even when family is away.**
 
-## Current Gate 0 scope
+## Implemented Gates
 
-- Native Android app foundation
-- Next.js family dashboard foundations
-- FastAPI session-minting backend
-- Self-hosted Voqalize Python Brain
-- Initial PostgreSQL and application schemas
-- Secure environment-based secret handling
+- **Gate 0 — Core Voice Pipeline**: Native Android (`com.voqalize:voqalize-android:0.1.0-beta.1`), self-hosted Voqalize Cortex Brain (`voqalize-agent-sdk==0.18.0`, voice `aurivox-1/rohan`), FastAPI session minter, PostgreSQL 16, and Redis 7. Verified live on physical Android device (`10BE7C2JB4000E3`).
+- **Gate 2 — Family Dashboard & Son/Daughter-Controlled Care**: Next.js family dashboard with **Son / Daughter** auth, passwordless **QR code mother pairing**, personalized child caller name (spoken on mother's calls instead of "Sakhie"), live reminder completion ring & bar graph, son/daughter-only reminder CRUD, mother verbal acknowledgement, consent-gated conversations, safety centre, and SSE live updates.
+- **Gate 3 — Long-Term Memory & UI/UX**: Mother-owned persistent memory (`memories`, `memory_events`) with duplicate/contradiction detection, explicit confirmation, versioned corrections, contextual recall, `memory_sharing` ON by default, warm ivory redesigned single-screen mother Android app, and read-only `/dashboard/memories` insights page.
+- **Gate 4 — Everyday Assistance, Music Playback & Safe Actions**: Typed action execution (`action_executions`), Groq multilingual LLM tool router (`openai/gpt-oss-20b`), Voqalize `audira-multi` STT (English, Kannada, Hindi, and natural code-switching), server-side YouTube `video_id` resolution for direct `vnd.youtube:<id>` autoplay, auto-stop of previous playback rows, and live action history on `/dashboard/activity`. *(Family messaging / voice notes intentionally excluded.)*
+- **Gate 4A — Sakhie Everywhere & Temple Travel Assistance**:
+  - **Android Action Gateway** (`app.open`, `media.*`, `android.navigation_back`, `android.scroll`, `accessibility.click`, `travel.open_uber`) with strict backend allowlists.
+  - **Floating Sakhie bubble** (`FloatingBubbleService`) over YouTube & other apps, **Quick Settings tile** (*"Talk to Sakhie"*), and restricted opt-in **AccessibilityService** (no covert monitoring, no OTP/PIN/password access).
+  - **Temple Travel Assistance** (`services/api/travel_router.py`, migration `0006_temple_travel`): full state machine (`DESTINATION_REQUIRED` → `LOCATION_RESOLUTION` → `AWAITING_CONFIRMATION` → `BOOKING` / `BOOKED` / `FAILED` / `CANCELLED`), official Uber Price Estimates API when `UBER_SERVER_TOKEN` is configured, and official Uber Ride Request deep-link handoff (`https://m.uber.com/ul/?...`) — never fabricates fares or books without explicit confirmation.
 
-## Repository layout
+## Repository Layout
 
-- `apps/mother-android/`: Kotlin + Jetpack Compose application
-- `apps/family-web/`: Next.js + TypeScript family dashboard
-- `services/api/`: FastAPI backend
-- `services/agent-brain/`: Voqalize Python Brain
-- `infrastructure/`: PostgreSQL and Redis local services
-- `docs/`: architecture, security, integrations, and verification
+- `apps/mother-android/`: Kotlin + Jetpack Compose + Material 3 mother app
+- `apps/family-web/`: Next.js + TypeScript + Tailwind family dashboard
+- `services/api/`: FastAPI backend, SQLAlchemy 2 models, Alembic migrations (`0001`–`0006`)
+- `services/agent-brain/`: Self-hosted Voqalize Cortex Brain + Groq multilingual LLM router
+- `infrastructure/`: PostgreSQL 16 and Redis 7 Docker Compose
+- `docs/`: [status](docs/status.md), [API](docs/api.md), [memory](docs/memory.md), [actions](docs/actions.md), [reminders](docs/reminders.md), [consent & auth](docs/consent-and-auth.md), [Gate 4A](docs/gate4a-sakhie-everywhere.md), [Voqalize](docs/integrations/voqalize.md)
 
-## Run locally
+## Environment Variables (`.env`)
 
-Start PostgreSQL and Redis (override `POSTGRES_HOST_PORT` if `5432` is already in use):
+Copy `.env.example` to `.env` and fill in your local secrets (never commit `.env`):
 
-```powershell
-$env:POSTGRES_HOST_PORT = "5433"
-docker compose -f infrastructure/docker-compose.yml up -d
+```env
+VOQALIZE_AGENT_ID=
+VOQALIZE_SECRET_KEY=
+VOQALIZE_AGENT_SECRET=
+VOQALIZE_CORTEX_URL=
+DATABASE_URL=postgresql+psycopg://sakhie:sakhie@127.0.0.1:5433/sakhie
+REDIS_URL=redis://127.0.0.1:6379/0
+GROQ_API_KEY=
+GROQ_MODEL=openai/gpt-oss-20b
+UBER_SERVER_TOKEN=
 ```
 
-Python backend and Brain:
+*(Optional: `UBER_SERVER_TOKEN` enables official Uber Price Estimates API; without it, Sakhie uses the official Uber deep-link handoff and never fabricates fares.)*
+
+## Run Locally
 
 ```powershell
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r services/api/requirements.txt
-.\.venv\Scripts\python.exe -m pip install -r services/agent-brain/requirements.txt
+# 1. Start PostgreSQL (5433) and Redis (6379)
+$env:POSTGRES_HOST_PORT = "5433"
+$env:REDIS_HOST_PORT = "6379"
+docker compose -f infrastructure/docker-compose.yml up -d
 
-Copy-Item .env.example .env
-# Fill Voqalize and provider values in .env only.
-
-# Run migrations
+# 2. Apply database migrations
 cd services/api
 $env:DATABASE_URL = "postgresql+psycopg://sakhie:sakhie@127.0.0.1:5433/sakhie"
 ..\..\.venv\Scripts\alembic.exe upgrade head
 
-# Run Agent Brain
-cd ../agent-brain
+# 3. Run FastAPI backend (port 8001)
+$env:REDIS_URL = "redis://127.0.0.1:6379/0"
+..\..\.venv\Scripts\python.exe -m uvicorn main:app --host 127.0.0.1 --port 8001
+
+# 4. Run Voqalize Cortex Agent Brain (new terminal)
+cd services/agent-brain
 ..\..\.venv\Scripts\python.exe run_brain.py
 
-# In another terminal, run FastAPI
-cd services/api
-$env:DATABASE_URL = "postgresql+psycopg://sakhie:sakhie@127.0.0.1:5433/sakhie"
-$env:REDIS_URL = "redis://127.0.0.1:6379/0"
-..\..\.venv\Scripts\python.exe -m uvicorn main:app --host 127.0.0.1 --port 8000
-```
-
-Run tests:
-
-```powershell
-cd services/api
-..\..\.venv\Scripts\python.exe -m pytest -v
-
-cd ../agent-brain
-..\..\.venv\Scripts\python.exe -m pytest -v
-```
-
-Dashboard:
-
-```powershell
+# 5. Run Family Dashboard (new terminal)
 cd apps/family-web
 npm install
 npm run dev
 ```
 
-Android:
+## Build Android APK
 
 ```powershell
-.\\.gradle-runtime\\gradle-8.11.1\\bin\\gradle.bat `
-  -p apps/mother-android :app:assembleDebug
+.\.gradle-runtime\gradle-8.11.1\bin\gradle.bat `
+  -p apps/mother-android :app:assembleDebug -PSAKHIE_API_BASE_URL=http://127.0.0.1:8001
 ```
 
-## Verification status
+## Tests
 
-See [docs/status.md](docs/status.md), [docs/api.md](docs/api.md), [docs/reminders.md](docs/reminders.md), and [docs/consent-and-auth.md](docs/consent-and-auth.md).
+```powershell
+cd services/api
+..\..\.venv\Scripts\python.exe -m pytest -v
+
+cd ../agent-brain
+..\..\.venv\Scripts\python.exe -m pytest -v
+
+cd ../../apps/family-web
+npm run lint
+npm run build
+```
+
+## Documentation
+
+- [docs/status.md](docs/status.md)
+- [docs/api.md](docs/api.md)
+- [docs/memory.md](docs/memory.md)
+- [docs/actions.md](docs/actions.md)
+- [docs/gate4a-sakhie-everywhere.md](docs/gate4a-sakhie-everywhere.md)
+- [docs/reminders.md](docs/reminders.md)
+- [docs/consent-and-auth.md](docs/consent-and-auth.md)
+- [docs/integrations/voqalize.md](docs/integrations/voqalize.md)
