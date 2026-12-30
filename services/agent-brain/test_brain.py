@@ -64,6 +64,7 @@ def test_gate4a_system_prompt_includes_context_and_safety():
         activation_source="floating_bubble",
         active_reminder="none",
         pending_memory="none",
+        pending_travel_state="IDLE",
     )
     assert "com.google.android.youtube" in rendered
     assert "floating_bubble" in rendered
@@ -71,6 +72,9 @@ def test_gate4a_system_prompt_includes_context_and_safety():
     assert "media.volume_set" in rendered
     assert "android.navigation_back" in rendered
     assert "Never propose payments" in rendered
+    assert "travel.temple_request" in rendered
+    assert "travel.confirm_booking" in rendered
+    assert "travel.cancel_booking" in rendered
 
 
 def test_classify_reminder_response():

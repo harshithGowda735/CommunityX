@@ -19,12 +19,13 @@ Respond ONLY with a valid JSON object matching this schema:
     "music.play", "music.pause", "music.stop",
     "media.play", "media.next", "media.previous", "media.volume_set",
     "app.open", "android.navigation_back", "android.scroll", "accessibility.click",
+    "travel.temple_request", "travel.confirm_booking", "travel.cancel_booking",
     "family.call_request",
     "reminder.acknowledged", "reminder.not_completed", "reminder.repeat_requested", "reminder.unable_to_complete",
     "memory.candidate", "memory.recall", "memory.confirm", "memory.reject",
     "assistant.help", "reply"
   ],
-  "query": string or null (for music.play search query or memory.recall topic),
+  "query": string or null (for music.play search query, memory.recall topic, or temple destination name for travel.temple_request),
   "app": string or null (for app.open: one of youtube, whatsapp, camera, settings, spotify, youtube music, clock),
   "direction": string or null (for media.volume_set or android.scroll: "up" or "down"),
   "level": integer or null (for media.volume_set: 0-100),
@@ -40,6 +41,7 @@ Context:
 - Activation source: {activation_source}
 - Active reminder: {active_reminder}
 - Pending memory awaiting confirmation: {pending_memory}
+- Pending travel state: {pending_travel_state}
 """
 
 
@@ -51,6 +53,7 @@ async def route_with_groq(
     pending_memory_content: str | None = None,
     foreground_app: str | None = None,
     activation_source: str | None = None,
+    pending_travel_state: str | None = None,
     api_key: str | None = None,
     model: str | None = None,
 ) -> dict[str, Any] | None:
@@ -64,6 +67,7 @@ async def route_with_groq(
         activation_source=activation_source or "sakhie_app",
         active_reminder=active_reminder_title or "none",
         pending_memory=pending_memory_content or "none",
+        pending_travel_state=pending_travel_state or "IDLE",
     )
     try:
         async with httpx.AsyncClient(timeout=8) as client:

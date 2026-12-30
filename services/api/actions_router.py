@@ -38,6 +38,7 @@ AllowedActionType = Literal[
     "android.navigation_back",
     "android.scroll",
     "accessibility.click",
+    "travel.open_uber",
     "assistant.help",
     "family.call_request",
 ]
@@ -183,6 +184,11 @@ def propose_action(
         if not target_desc:
             raise HTTPException(status_code=400, detail="accessibility.click requires 'target_description'.")
         clean_args["target_description"] = target_desc[:100]
+    elif payload.action_type == "travel.open_uber":
+        url = str(clean_args.get("uber_deep_link", "")).strip()
+        if not url.startswith("https://m.uber.com/"):
+            raise HTTPException(status_code=400, detail="travel.open_uber requires an official https://m.uber.com/ deep link.")
+        clean_args["uber_deep_link"] = url
 
     needs_confirm = payload.action_type in CONSEQUENTIAL_ACTIONS
     now = datetime.now(UTC)

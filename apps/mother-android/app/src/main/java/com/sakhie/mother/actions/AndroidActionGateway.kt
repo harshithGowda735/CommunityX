@@ -1,6 +1,8 @@
 package com.sakhie.mother.actions
 
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import com.sakhie.mother.PlaybackExecutor
 import com.sakhie.mother.SakhieAccessibilityService
 
@@ -93,6 +95,23 @@ object AndroidActionGateway {
                     ActionResult("completed", action.type, "Tapped '$target'")
                 } else {
                     ActionResult("failed", action.type, "Could not find '$target' on the current screen")
+                }
+            }
+
+            "travel.open_uber" -> {
+                val url = action.parameters.optString("uber_deep_link").trim()
+                if (!url.startsWith("https://m.uber.com/")) {
+                    ActionResult("failed", action.type, "Invalid Uber handoff link")
+                } else {
+                    try {
+                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        context.startActivity(intent)
+                        ActionResult("completed", action.type, "Opened Uber booking screen for review", "Uber Auto")
+                    } catch (e: Exception) {
+                        ActionResult("failed", action.type, e.message ?: "Uber app is not available")
+                    }
                 }
             }
 

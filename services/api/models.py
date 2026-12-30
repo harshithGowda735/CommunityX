@@ -242,6 +242,36 @@ class ActionExecution(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
 
 
+class TravelRequest(Base):
+    __tablename__ = "travel_requests"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    mother_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
+    voice_session_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("voice_sessions.id"), nullable=True)
+    state: Mapped[str] = mapped_column(String(32), nullable=False, default="DESTINATION_REQUIRED", index=True)
+    # IDLE | DESTINATION_REQUIRED | LOCATION_RESOLUTION | FARE_ESTIMATE | AWAITING_CONFIRMATION | BOOKING | BOOKED | FAILED | CANCELLED
+    destination_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    destination_address: Mapped[str | None] = mapped_column(Text, nullable=True)
+    destination_lat: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    destination_lng: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    pickup_label: Mapped[str | None] = mapped_column(Text, nullable=True)
+    pickup_lat: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    pickup_lng: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    vehicle_category: Mapped[str] = mapped_column(String(64), nullable=False, default="Uber Auto")
+    currency: Mapped[str] = mapped_column(String(8), nullable=False, default="INR")
+    fare_estimate_text: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    estimate_source: Mapped[str] = mapped_column(String(48), nullable=False, default="unavailable")  # uber_api | deep_link_only | unavailable
+    estimate_retrieved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    estimate_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    uber_deep_link: Mapped[str | None] = mapped_column(Text, nullable=True)
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    booking_reference: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    failure_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    idempotency_key: Mapped[str | None] = mapped_column(String(128), unique=True, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC), index=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
+
+
 class AuditEvent(Base):
     __tablename__ = "audit_events"
 

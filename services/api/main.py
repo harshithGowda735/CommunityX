@@ -13,6 +13,7 @@ from db import engine
 from actions_router import router as actions_router
 from gate2_router import router as gate2_router
 from memory_router import router as memory_router
+from travel_router import router as travel_router
 
 
 load_dotenv(Path(__file__).resolve().parents[2] / ".env")
@@ -36,6 +37,7 @@ app.add_middleware(
 app.include_router(gate2_router)
 app.include_router(memory_router)
 app.include_router(actions_router)
+app.include_router(travel_router)
 
 
 @app.get("/health")
