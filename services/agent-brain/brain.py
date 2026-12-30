@@ -77,6 +77,47 @@ def extract_memory_candidate(text: str) -> dict[str, str] | None:
     return None
 
 
+def extract_reported_fare(text: str) -> tuple[int | None, bool]:
+    """Extract an explicitly reported INR fare from mother's utterance.
+
+    Returns (amount, needs_clarification).
+    Never interprets unrelated numbers (time, phone, age, bus) as fares.
+    Supports English, Kannada, Hindi, Kanglish, and Hinglish.
+    """
+    low = text.strip().lower()
+    fare_words = (
+        "rupee", "rupees", "rs", "inr", "₹", "rupayi", "rupaye", "rupai",
+        "ರೂಪಾಯಿ", "रुपये", "रुपए", "fare", "price", "cost", "showing",
+        "torstide", "torustide", "dikha raha", "bata raha",
+    )
+    if not any(w in low for w in fare_words):
+        return (None, False)
+
+    # Reject obvious non-INR currencies explicitly stated
+    if any(c in low for c in ("dollar", "usd", "$", "euro", "eur", "pound", "gbp")):
+        return (None, True)
+
+    matches = re.findall(r"(?<!\d)(\d{2,5})(?!\d)", low)
+    if len(matches) == 1:
+        val = int(matches[0])
+        if 10 <= val <= 10000:
+            return (val, False)
+        return (None, True)
+    if len(matches) > 1:
+        return (None, True)
+    return (None, True)
+
+
+def classify_travel_outcome(text: str) -> str | None:
+    """Classify mother's self-reported outcome after returning from Uber."""
+    low = text.strip().lower()
+    if any(p in low for p in ("cancel", "didn't book", "did not book", "not booked", "beda", "nahi book")):
+        return "cancelled"
+    if any(p in low for p in ("i booked", "booked it", "booking done", "book maadide", "book kar diya", "book ho gaya", "confirmed in uber")):
+        return "booked"
+    return None
+
+
 def classify_memory_confirmation(text: str) -> str | None:
     low = text.strip().lower()
     if any(p in low for p in ("don't remember", "do not remember", "no thanks", "no please", "forget that", "never mind")):
@@ -252,6 +293,63 @@ class ReminderBackendClient:
         except Exception:
             return None
 
+    async def handoff_travel(self, travel_id: str) -> dict[str, Any] | None:
+        if not self.enabled or not travel_id:
+            return None
+        try:
+            async with httpx.AsyncClient(timeout=8) as client:
+                r = await client.post(
+                    f"{self.base_url}/api/v1/travel/{travel_id}/handoff",
+                    headers=self._headers(),
+                )
+                return r.json() if r.status_code == 200 else None
+        except Exception:
+            return None
+
+    async def report_travel_fare(self, travel_id: str, amount: int, currency: str = "INR") -> dict[str, Any] | None:
+        if not self.enabled or not travel_id or amount <= 0:
+            return None
+        try:
+            async with httpx.AsyncClient(timeout=8) as client:
+                r = await client.post(
+                    f"{self.base_url}/api/v1/travel/{travel_id}/report-fare",
+                    json={"amount": amount, "currency": currency},
+                    headers=self._headers(),
+                )
+                return r.json() if r.status_code == 200 else None
+        except Exception:
+            return None
+
+    async def report_travel_outcome(self, travel_id: str, outcome: str) -> dict[str, Any] | None:
+        if not self.enabled or not travel_id or outcome not in ("booked", "cancelled"):
+            return None
+        try:
+            async with httpx.AsyncClient(timeout=8) as client:
+                r = await client.post(
+                    f"{self.base_url}/api/v1/travel/{travel_id}/report-outcome",
+                    json={"outcome": outcome},
+                    headers=self._headers(),
+                )
+                return r.json() if r.status_code == 200 else None
+        except Exception:
+            return None
+
+    async def fetch_active_travel(self, mother_id: str) -> dict[str, Any] | None:
+        if not self.enabled or not mother_id:
+            return None
+        try:
+            async with httpx.AsyncClient(timeout=5) as client:
+                r = await client.get(
+                    f"{self.base_url}/api/v1/travel/active",
+                    params={"mother_id": mother_id},
+                    headers=self._headers(),
+                )
+                if r.status_code == 200:
+                    return r.json().get("active")
+        except Exception:
+            return None
+        return None
+
     async def cancel_travel(self, travel_id: str) -> bool:
         if not self.enabled or not travel_id:
             return False
@@ -331,6 +429,9 @@ class SakhieBrain(Brain):
                     note=f"Delivered at session greeting on behalf of {self._caregiver_name or 'family'}",
                     idempotency_key=f"delivered:{due[0]['id']}:{getattr(session, 'session_id', uuid.uuid4())}",
                 )
+            active_tr = await self.backend.fetch_active_travel(self._mother_id)
+            if active_tr:
+                self._active_travel = active_tr
 
     async def greet(self, session):
         caller = self._caregiver_name
@@ -377,6 +478,44 @@ class SakhieBrain(Brain):
                 yield SpeechEnd()
                 return
 
+            if action == "travel.report_fare":
+                if not self._active_travel or self._active_travel.get("state") not in ("UBER_HANDOFF_WAITING_FARE", "AWAITING_CONFIRMATION"):
+                    yield SpeechChunk("Which temple would you like to visit, Maa? I can open Uber first so you can check the fare.")
+                    yield SpeechEnd()
+                    return
+                fare_amount = routed.get("fare_amount")
+                if routed.get("needs_clarification") or not isinstance(fare_amount, int) or fare_amount <= 0:
+                    yield SpeechChunk(spoken or "Sorry Maa, I could not catch the exact rupee amount. How many rupees is Uber showing?")
+                    yield SpeechEnd()
+                    return
+                updated = await self.backend.report_travel_fare(str(self._active_travel["id"]), fare_amount, "INR")
+                if updated:
+                    self._active_travel = updated
+                    yield SpeechChunk(f"Okay Maa, the fare you reported seeing in Uber is ₹{fare_amount}. Would you like to continue?")
+                else:
+                    yield SpeechChunk("I could not save that fare right now, Maa. The request may have expired — let's start again if you'd like.")
+                yield SpeechEnd()
+                return
+
+            if action == "travel.report_outcome":
+                if not self._active_travel or self._active_travel.get("state") not in ("UBER_HANDOFF_BOOKING", "BOOKING"):
+                    yield SpeechChunk(spoken or "Okay Maa. Let me know if you need any help with your temple ride.")
+                    yield SpeechEnd()
+                    return
+                outcome = str(routed.get("travel_outcome") or "").strip().lower()
+                if outcome not in ("booked", "cancelled"):
+                    yield SpeechChunk("Did you complete the booking inside Uber, Maa, or did you cancel it?")
+                    yield SpeechEnd()
+                    return
+                updated = await self.backend.report_travel_outcome(str(self._active_travel["id"]), outcome)
+                self._active_travel = None
+                if outcome == "booked":
+                    yield SpeechChunk("Okay Maa, I have noted that you reported booking the ride in Uber. Please check the Uber app for driver details, as I cannot independently verify the booking.")
+                else:
+                    yield SpeechChunk("Okay Maa, I have noted that you cancelled the ride in Uber. Let me know whenever you want to plan another trip.")
+                yield SpeechEnd()
+                return
+
             if action == "travel.confirm_booking":
                 if not self._active_travel or self._active_travel.get("state") != "AWAITING_CONFIRMATION":
                     yield SpeechChunk("Which temple would you like to visit, Maa? I will check the details before booking.")
@@ -387,15 +526,15 @@ class SakhieBrain(Brain):
                     await self.backend.propose_action(
                         self._mother_id,
                         "travel.open_uber",
-                        {"uber_deep_link": confirmed["uber_deep_link"], "destination": confirmed.get("destination_name", "")},
+                        {"uber_deep_link": confirmed["uber_deep_link"], "destination": confirmed.get("destination_name", ""), "travel_id": confirmed["id"]},
                     )
                     self._active_travel = confirmed
                     yield SpeechChunk(
                         spoken
-                        or f"Okay Maa, opening Uber with {confirmed.get('destination_name', 'the temple')} prefilled so you can review and confirm the booking."
+                        or f"Okay Maa, reopening Uber with {confirmed.get('destination_name', 'the temple')} prefilled. Please review the ride and complete the booking in Uber."
                     )
                 else:
-                    yield SpeechChunk("I could not confirm the ride right now, Maa. Maybe the estimate expired — let me check again.")
+                    yield SpeechChunk("I could not confirm the ride right now, Maa. Maybe the request expired — let me check again.")
                 yield SpeechEnd()
                 return
 
@@ -411,19 +550,30 @@ class SakhieBrain(Brain):
                         elif st == "LOCATION_RESOLUTION":
                             yield SpeechChunk(
                                 spoken
-                                or f"Okay Maa, I found {tr.get('destination_name')}. Please allow location on your phone so I can check your pickup point and Uber Auto estimate."
+                                or f"Okay Maa, I found {tr.get('destination_name')}. Please allow location on your phone so I can check your pickup point and open Uber."
                             )
                         elif st == "AWAITING_CONFIRMATION":
                             fare = tr.get("fare_estimate_text")
-                            if fare:
+                            if fare and tr.get("estimate_source") == "uber_api":
                                 yield SpeechChunk(
                                     f"Maa, your pickup is {tr.get('pickup_label')} and destination is {tr.get('destination_name')}. "
                                     f"The estimated Uber Auto fare is {fare} {tr.get('currency', 'INR')}. Would you like me to proceed with booking?"
                                 )
+                            elif tr.get("uber_deep_link"):
+                                handed = await self.backend.handoff_travel(str(tr["id"]))
+                                if handed:
+                                    self._active_travel = handed
+                                await self.backend.propose_action(
+                                    self._mother_id,
+                                    "travel.open_uber",
+                                    {"uber_deep_link": tr["uber_deep_link"], "destination": tr.get("destination_name", ""), "travel_id": tr["id"]},
+                                )
+                                yield SpeechChunk(
+                                    "Maa, please check the auto fare displayed in Uber. Tell me when you can see it."
+                                )
                             else:
                                 yield SpeechChunk(
-                                    f"Maa, I found {tr.get('destination_name')}, but I could not retrieve a live Uber Auto fare right now. "
-                                    "Would you like me to open Uber with your pickup and destination prefilled so you can see the exact fare?"
+                                    f"Maa, I found {tr.get('destination_name')}, but I could not open Uber right now."
                                 )
                         yield SpeechEnd()
                         return

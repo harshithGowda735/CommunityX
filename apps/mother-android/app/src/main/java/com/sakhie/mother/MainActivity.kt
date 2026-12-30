@@ -100,6 +100,7 @@ private data class MotherMemory(
 class MainActivity : ComponentActivity() {
     private val http = OkHttpClient()
     private lateinit var voiceClient: VoqalizeClient
+    private var statusTextState: MutableState<String>? = null
 
     private val prefs by lazy {
         getSharedPreferences("sakhie_pairing", Context.MODE_PRIVATE)
@@ -115,6 +116,7 @@ class MainActivity : ComponentActivity() {
         val statusText = mutableStateOf(
             caregiverName.value?.let { "Ready to talk with $it" } ?: "Tap below to scan your family QR code"
         )
+        statusTextState = statusText
         val isConnected = mutableStateOf(false)
         val isConnecting = mutableStateOf(false)
         val reminders = mutableStateOf<List<MotherReminder>>(emptyList())
@@ -252,6 +254,14 @@ class MainActivity : ComponentActivity() {
                     )
                 }
             }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Detect return from Uber without auto-activating the microphone
+        if (prefs.getBoolean("travel_handoff_pending", false)) {
+            statusTextState?.value = "Welcome back from Uber. Tap the button to share the fare or outcome."
         }
     }
 
@@ -615,6 +625,8 @@ class MainActivity : ComponentActivity() {
         caregiverName: String?,
     ) {
         lifecycleScope.launch(Dispatchers.IO) {
+            // Clear the Uber return banner once Maa explicitly starts a voice call
+            prefs.edit().putBoolean("travel_handoff_pending", false).apply()
             withContext(Dispatchers.Main) {
                 isConnecting.value = true
                 status.value = "Connecting..."

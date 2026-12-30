@@ -100,15 +100,35 @@ object AndroidActionGateway {
 
             "travel.open_uber" -> {
                 val url = action.parameters.optString("uber_deep_link").trim()
+                val travelId = action.parameters.optString("travel_id").trim()
                 if (!url.startsWith("https://m.uber.com/")) {
                     ActionResult("failed", action.type, "Invalid Uber handoff link")
                 } else {
                     try {
+                        // Persist pending travel handoff so MainActivity detects return without auto-starting mic
+                        val prefs = context.getSharedPreferences("sakhie_pairing", Context.MODE_PRIVATE)
+                        prefs.edit()
+                            .putBoolean("travel_handoff_pending", true)
+                            .putString("pending_travel_id", travelId)
+                            .apply()
+
                         val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
                             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         }
                         context.startActivity(intent)
-                        ActionResult("completed", action.type, "Opened Uber booking screen for review", "Uber Auto")
+                        ActionResult("completed", action.type, "Opened Uber for review", "Uber Auto")
+                    } catch (_: android.content.ActivityNotFoundException) {
+                        // Safe browser fallback when Uber app is not installed
+                        try {
+                            val webIntent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                                addCategory(Intent.CATEGORY_BROWSABLE)
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            context.startActivity(webIntent)
+                            ActionResult("completed", action.type, "Opened Uber link in browser", "Uber Web")
+                        } catch (e: Exception) {
+                            ActionResult("failed", action.type, e.message ?: "Uber app and browser handoff unavailable")
+                        }
                     } catch (e: Exception) {
                         ActionResult("failed", action.type, e.message ?: "Uber app is not available")
                     }

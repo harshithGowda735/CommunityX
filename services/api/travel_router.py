@@ -17,6 +17,16 @@ from security import get_current_user, record_audit, require_mother_or_authorize
 router = APIRouter(prefix="/api/v1/travel", tags=["travel"])
 
 ESTIMATE_TTL_MINUTES = 5
+MANUAL_HANDOFF_TTL_MINUTES = 15
+
+ACTIVE_TRAVEL_STATES = (
+    "DESTINATION_REQUIRED",
+    "LOCATION_RESOLUTION",
+    "UBER_HANDOFF_WAITING_FARE",
+    "AWAITING_CONFIRMATION",
+    "UBER_HANDOFF_BOOKING",
+    "BOOKING",
+)
 
 # Verified well-known Bengaluru temple coordinates (only used when user explicitly names the temple)
 KNOWN_TEMPLES: dict[str, dict[str, Any]] = {
@@ -169,11 +179,18 @@ def _travel_out(t: TravelRequest) -> dict[str, Any]:
         "vehicle_category": t.vehicle_category,
         "currency": t.currency,
         "fare_estimate_text": t.fare_estimate_text,
+        "reported_fare_amount": t.reported_fare_amount,
+        "fare_reported_at": _utc(t.fare_reported_at).isoformat() if t.fare_reported_at else None,
         "estimate_source": t.estimate_source,
+        "provider": t.provider or "uber",
+        "handoff_count": t.handoff_count or 0,
         "estimate_retrieved_at": _utc(t.estimate_retrieved_at).isoformat() if t.estimate_retrieved_at else None,
         "estimate_expires_at": _utc(t.estimate_expires_at).isoformat() if t.estimate_expires_at else None,
         "uber_deep_link": t.uber_deep_link,
         "confirmed_at": _utc(t.confirmed_at).isoformat() if t.confirmed_at else None,
+        "user_reported_outcome": t.user_reported_outcome,
+        "outcome_reported_at": _utc(t.outcome_reported_at).isoformat() if t.outcome_reported_at else None,
+        "booking_verified_by_provider": bool(t.booking_verified_by_provider),
         "booking_reference": t.booking_reference,
         "failure_reason": t.failure_reason,
         "created_at": (_utc(t.created_at) or datetime.now(UTC)).isoformat(),
@@ -192,6 +209,15 @@ class TravelStartRequest(BaseModel):
 
 class TravelConfirmRequest(BaseModel):
     explicit_confirmation: bool = False
+
+
+class TravelReportFareRequest(BaseModel):
+    amount: int = Field(..., gt=0, le=50000)
+    currency: str = Field(default="INR", max_length=8)
+
+
+class TravelOutcomeReportRequest(BaseModel):
+    outcome: str  # booked | cancelled
 
 
 class TravelBookingResultRequest(BaseModel):
@@ -302,6 +328,133 @@ def start_travel_flow(
     return _travel_out(tr)
 
 
+@router.get("/active")
+def get_active_travel_request(
+    mother_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    require_mother_or_authorized_son(db, user, mother_id)
+    tr = (
+        db.query(TravelRequest)
+        .filter(
+            TravelRequest.mother_id == mother_id,
+            TravelRequest.state.in_(ACTIVE_TRAVEL_STATES),
+        )
+        .order_by(TravelRequest.updated_at.desc())
+        .first()
+    )
+    return {"active": _travel_out(tr) if tr else None}
+
+
+@router.post("/{travel_id}/handoff")
+def initiate_uber_fare_handoff(
+    travel_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    tr = db.get(TravelRequest, travel_id)
+    if tr is None:
+        raise HTTPException(status_code=404, detail="Travel request not found.")
+    if user.role != "mother" or user.id != tr.mother_id:
+        raise HTTPException(status_code=403, detail="Only the mother may open Uber for her travel request.")
+    if tr.state not in ("AWAITING_CONFIRMATION", "UBER_HANDOFF_WAITING_FARE", "LOCATION_RESOLUTION"):
+        raise HTTPException(status_code=409, detail=f"Cannot start Uber handoff from state '{tr.state}'.")
+    if not tr.uber_deep_link:
+        raise HTTPException(status_code=409, detail="Verified Uber deep link is not available yet.")
+
+    now = datetime.now(UTC)
+    if tr.estimate_expires_at is not None and (_utc(tr.estimate_expires_at) or now) <= now:
+        tr.state = "FAILED"
+        tr.failure_reason = "Travel request expired. Please start a fresh temple travel request."
+        tr.updated_at = now
+        db.commit()
+        raise HTTPException(status_code=409, detail=tr.failure_reason)
+
+    tr.state = "UBER_HANDOFF_WAITING_FARE"
+    tr.provider = "uber"
+    tr.handoff_count = (tr.handoff_count or 0) + 1
+    tr.estimate_expires_at = now + timedelta(minutes=MANUAL_HANDOFF_TTL_MINUTES)
+    tr.booking_verified_by_provider = False
+    tr.updated_at = now
+    record_audit(
+        db,
+        actor_id=user.id,
+        action="travel.uber_handoff_initiated",
+        resource_type="travel_request",
+        resource_id=str(tr.id),
+        details={"handoff_count": tr.handoff_count, "provider": "uber"},
+    )
+    db.commit()
+    db.refresh(tr)
+    hub.publish(str(tr.mother_id), "travel.uber_handoff_waiting_fare", {"travel_id": str(tr.id)})
+    return _travel_out(tr)
+
+
+@router.post("/{travel_id}/report-fare")
+def report_manual_uber_fare(
+    travel_id: uuid.UUID,
+    payload: TravelReportFareRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Persist a user-reported Uber fare with explicit provenance.
+
+    Never stores a manually reported fare as an official Uber API estimate,
+    and never treats a fare report as booking confirmation.
+    """
+    tr = db.get(TravelRequest, travel_id)
+    if tr is None:
+        raise HTTPException(status_code=404, detail="Travel request not found.")
+    if user.role != "mother" or user.id != tr.mother_id:
+        raise HTTPException(status_code=403, detail="Only the mother may report the fare she saw in Uber.")
+    if tr.state not in ("UBER_HANDOFF_WAITING_FARE", "AWAITING_CONFIRMATION"):
+        raise HTTPException(status_code=409, detail=f"Cannot report fare in state '{tr.state}'.")
+
+    now = datetime.now(UTC)
+    if tr.estimate_expires_at is not None and (_utc(tr.estimate_expires_at) or now) <= now:
+        tr.state = "FAILED"
+        tr.failure_reason = "Travel request expired before fare was reported. Please start again."
+        tr.updated_at = now
+        db.commit()
+        raise HTTPException(status_code=409, detail=tr.failure_reason)
+
+    currency = payload.currency.strip().upper()
+    if currency != "INR":
+        raise HTTPException(status_code=400, detail="Only INR fares are supported for Uber Auto in India.")
+
+    tr.reported_fare_amount = payload.amount
+    tr.fare_estimate_text = f"₹{payload.amount}"
+    tr.currency = "INR"
+    tr.estimate_source = "user_reported"
+    tr.provider = "uber"
+    tr.fare_reported_at = now
+    tr.estimate_retrieved_at = now
+    tr.estimate_expires_at = now + timedelta(minutes=MANUAL_HANDOFF_TTL_MINUTES)
+    tr.confirmed_at = None
+    tr.booking_verified_by_provider = False
+    tr.state = "AWAITING_CONFIRMATION"
+    tr.failure_reason = None
+    tr.updated_at = now
+    record_audit(
+        db,
+        actor_id=user.id,
+        action="travel.fare_reported",
+        resource_type="travel_request",
+        resource_id=str(tr.id),
+        details={
+            "amount": payload.amount,
+            "currency": "INR",
+            "source": "user_reported",
+            "provider": "uber",
+        },
+    )
+    db.commit()
+    db.refresh(tr)
+    hub.publish(str(tr.mother_id), "travel.fare_reported", {"travel_id": str(tr.id), "amount": payload.amount})
+    return _travel_out(tr)
+
+
 @router.post("/{travel_id}/confirm")
 def confirm_booking(
     travel_id: uuid.UUID,
@@ -327,11 +480,67 @@ def confirm_booking(
 
     now = datetime.now(UTC)
     tr.confirmed_at = now
-    tr.state = "BOOKING"
+    tr.booking_verified_by_provider = False
+    if tr.estimate_source == "user_reported":
+        tr.state = "UBER_HANDOFF_BOOKING"
+        tr.handoff_count = (tr.handoff_count or 0) + 1
+        audit_action = "travel.booking_confirmed_manual_handoff"
+    else:
+        tr.state = "BOOKING"
+        audit_action = "travel.booking_confirmed"
     tr.updated_at = now
-    record_audit(db, actor_id=user.id, action="travel.booking_confirmed", resource_type="travel_request", resource_id=str(tr.id))
+    record_audit(db, actor_id=user.id, action=audit_action, resource_type="travel_request", resource_id=str(tr.id))
     db.commit()
     db.refresh(tr)
+    hub.publish(str(tr.mother_id), f"travel.{tr.state.lower()}", {"travel_id": str(tr.id)})
+    return _travel_out(tr)
+
+
+@router.post("/{travel_id}/report-outcome")
+def report_user_booking_outcome(
+    travel_id: uuid.UUID,
+    payload: TravelOutcomeReportRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Record mother's self-reported outcome after returning from Uber.
+
+    Never transitions to provider-verified BOOKED state or sets
+    booking_verified_by_provider=True.
+    """
+    tr = db.get(TravelRequest, travel_id)
+    if tr is None:
+        raise HTTPException(status_code=404, detail="Travel request not found.")
+    if user.role != "mother" or user.id != tr.mother_id:
+        raise HTTPException(status_code=403, detail="Only the mother may report her booking outcome.")
+    if tr.state not in ("UBER_HANDOFF_BOOKING", "BOOKING"):
+        raise HTTPException(status_code=409, detail=f"Cannot report booking outcome from state '{tr.state}'.")
+
+    choice = payload.outcome.strip().lower()
+    if choice not in ("booked", "cancelled"):
+        raise HTTPException(status_code=400, detail="Outcome must be 'booked' or 'cancelled'.")
+
+    now = datetime.now(UTC)
+    if choice == "booked":
+        tr.state = "USER_REPORTED_BOOKED"
+        tr.user_reported_outcome = "user_reported_booked"
+    else:
+        tr.state = "USER_REPORTED_CANCELLED"
+        tr.user_reported_outcome = "user_reported_cancelled"
+    tr.outcome_reported_at = now
+    tr.booking_verified_by_provider = False
+    tr.updated_at = now
+    record_audit(
+        db,
+        actor_id=user.id,
+        action=f"travel.outcome.{tr.user_reported_outcome}",
+        resource_type="travel_request",
+        resource_id=str(tr.id),
+        details={"provider_verified": False},
+    )
+    db.commit()
+    db.refresh(tr)
+    hub.publish(str(tr.mother_id), f"travel.{tr.user_reported_outcome}", {"travel_id": str(tr.id)})
     return _travel_out(tr)
 
 

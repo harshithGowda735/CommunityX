@@ -19,7 +19,7 @@ Respond ONLY with a valid JSON object matching this schema:
     "music.play", "music.pause", "music.stop",
     "media.play", "media.next", "media.previous", "media.volume_set",
     "app.open", "android.navigation_back", "android.scroll", "accessibility.click",
-    "travel.temple_request", "travel.confirm_booking", "travel.cancel_booking",
+    "travel.temple_request", "travel.report_fare", "travel.confirm_booking", "travel.cancel_booking", "travel.report_outcome",
     "family.call_request",
     "reminder.acknowledged", "reminder.not_completed", "reminder.repeat_requested", "reminder.unable_to_complete",
     "memory.candidate", "memory.recall", "memory.confirm", "memory.reject",
@@ -29,12 +29,22 @@ Respond ONLY with a valid JSON object matching this schema:
   "app": string or null (for app.open: one of youtube, whatsapp, camera, settings, spotify, youtube music, clock),
   "direction": string or null (for media.volume_set or android.scroll: "up" or "down"),
   "level": integer or null (for media.volume_set: 0-100),
+  "fare_amount": integer or null (for travel.report_fare: positive INR integer ONLY when user explicitly reports a ride fare seen in Uber; never extract unrelated numbers like time, age, phone, or bus numbers),
+  "travel_outcome": string or null (for travel.report_outcome: "booked" or "cancelled"),
   "target_description": string or null (for accessibility.click: visible button label to tap),
   "category": string or null (for music: devotional/music; for memory: preference/daily_routine/family_relationship/important_date/personal_context),
   "content": string or null (clean factual memory statement if action is memory.candidate),
   "needs_clarification": boolean,
   "spoken_reply": string (short, warm, natural 1-2 sentence reply in the mother's language/style)
 }}
+
+Manual Uber fare handoff rules (English, Kannada, Hindi, Kanglish, Hinglish):
+- Use "travel.report_fare" ONLY when Pending travel state is UBER_HANDOFF_WAITING_FARE or AWAITING_CONFIRMATION and the mother explicitly states an Uber fare (e.g. "It is showing 120 rupees", "120 rupayi torstide", "120 rupaye dikha raha hai").
+- If the fare amount or currency is ambiguous, set "fare_amount": null and "needs_clarification": true.
+- Never treat a fare report as booking confirmation. Never treat an unrelated number as a fare.
+- Use "travel.confirm_booking" ONLY for explicit YES/continue consent (e.g. "Yes, continue", "Haudu, munduvare", "Haan, aage badho").
+- Use "travel.cancel_booking" for NO/cancel (e.g. "No, cancel", "Beda, cancel maadu", "Nahi, cancel karo").
+- Use "travel.report_outcome" when Pending travel state is UBER_HANDOFF_BOOKING or BOOKING and the mother reports "I booked it" ("booked") or "I cancelled it" ("cancelled"). Never claim Uber independently verified a booking.
 
 Context:
 - Foreground app: {foreground_app}

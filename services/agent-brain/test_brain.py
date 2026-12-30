@@ -12,7 +12,9 @@ from brain import (
     SakhieBrain,
     classify_memory_confirmation,
     classify_reminder_response,
+    classify_travel_outcome,
     extract_memory_candidate,
+    extract_reported_fare,
     is_memory_query,
 )
 from intents import parse_everyday_intent
@@ -73,8 +75,36 @@ def test_gate4a_system_prompt_includes_context_and_safety():
     assert "android.navigation_back" in rendered
     assert "Never propose payments" in rendered
     assert "travel.temple_request" in rendered
+    assert "travel.report_fare" in rendered
     assert "travel.confirm_booking" in rendered
     assert "travel.cancel_booking" in rendered
+    assert "travel.report_outcome" in rendered
+
+
+def test_manual_uber_fare_extraction_and_outcome():
+    # Valid multilingual fare reports
+    assert extract_reported_fare("It is showing 120 rupees.") == (120, False)
+    assert extract_reported_fare("135 rupayi torstide") == (135, False)
+    assert extract_reported_fare("150 rupaye dikha raha hai") == (150, False)
+    assert extract_reported_fare("The fare is ₹95") == (95, False)
+
+    # Ambiguous fare reports ask clarification
+    assert extract_reported_fare("It is showing 120 or 150 rupees") == (None, True)
+    assert extract_reported_fare("It is showing some rupees") == (None, True)
+    assert extract_reported_fare("It is showing 5 dollars") == (None, True)
+
+    # Unrelated numbers are NOT interpreted as fares
+    assert extract_reported_fare("Call me at 5 pm today") == (None, False)
+    assert extract_reported_fare("I waited for 20 minutes") == (None, False)
+    assert extract_reported_fare("Bus number 335 is here") == (None, False)
+
+    # User-reported outcomes
+    assert classify_travel_outcome("I booked it in Uber") == "booked"
+    assert classify_travel_outcome("Book maadide") == "booked"
+    assert classify_travel_outcome("Book kar diya") == "booked"
+    assert classify_travel_outcome("I cancelled it") == "cancelled"
+    assert classify_travel_outcome("Beda, did not book") == "cancelled"
+    assert classify_travel_outcome("What is the weather?") is None
 
 
 def test_classify_reminder_response():

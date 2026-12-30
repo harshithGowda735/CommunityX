@@ -260,11 +260,18 @@ class TravelRequest(Base):
     vehicle_category: Mapped[str] = mapped_column(String(64), nullable=False, default="Uber Auto")
     currency: Mapped[str] = mapped_column(String(8), nullable=False, default="INR")
     fare_estimate_text: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    estimate_source: Mapped[str] = mapped_column(String(48), nullable=False, default="unavailable")  # uber_api | deep_link_only | unavailable
+    reported_fare_amount: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    fare_reported_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    estimate_source: Mapped[str] = mapped_column(String(48), nullable=False, default="unavailable")  # uber_api | user_reported | deep_link_only | unavailable
+    provider: Mapped[str] = mapped_column(String(32), nullable=False, default="uber")
+    handoff_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     estimate_retrieved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     estimate_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     uber_deep_link: Mapped[str | None] = mapped_column(Text, nullable=True)
     confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    user_reported_outcome: Mapped[str | None] = mapped_column(String(48), nullable=True)  # user_reported_booked | user_reported_cancelled
+    outcome_reported_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    booking_verified_by_provider: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     booking_reference: Mapped[str | None] = mapped_column(String(128), nullable=True)
     failure_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     idempotency_key: Mapped[str | None] = mapped_column(String(128), unique=True, nullable=True)
