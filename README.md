@@ -1,39 +1,300 @@
 # Sakhie
 
-Sakhie is a care-first, voice-first Android companion for elderly mothers, paired with a consent-authorized family dashboard for her son or daughter.
+**A voice-first AI companion for elderly parents — and a little more peace of mind for the families who love them.**
 
-> **A little presence, even when family is away.**
+[![Platform](https://img.shields.io/badge/Android-Kotlin%20%2B%20Compose-315746)](#the-engineering-behind-sakhie)
+[![Voice Runtime](https://img.shields.io/badge/Voice-Voqalize%200.18.0-a56f32)](#the-voice-engine-behind-the-relationship-voqalize)
+[![Backend](https://img.shields.io/badge/Backend-FastAPI%20%2B%20PostgreSQL%20%2B%20Redis-315746)](#the-engineering-behind-sakhie)
+[![Dashboard](https://img.shields.io/badge/Dashboard-Next.js%2016%20%2B%20TypeScript-556159)](#the-engineering-behind-sakhie)
 
-## Implemented Gates
+---
 
-- **Gate 0 — Core Voice Pipeline**: Native Android (`com.voqalize:voqalize-android:0.1.0-beta.1`), self-hosted Voqalize Cortex Brain (`voqalize-agent-sdk==0.18.0`, voice `aurivox-1/rohan`), FastAPI session minter, PostgreSQL 16, and Redis 7. Verified live on physical Android device (`10BE7C2JB4000E3`).
-- **Gate 2 — Family Dashboard & Son/Daughter-Controlled Care**: Next.js family dashboard with **Son / Daughter** auth, passwordless **QR code mother pairing**, personalized child caller name (spoken on mother's calls instead of "Sakhie"), live reminder completion ring & bar graph, son/daughter-only reminder CRUD, mother verbal acknowledgement, consent-gated conversations, safety centre, and SSE live updates.
-- **Gate 3 — Long-Term Memory & UI/UX**: Mother-owned persistent memory (`memories`, `memory_events`) with duplicate/contradiction detection, explicit confirmation, versioned corrections, contextual recall, `memory_sharing` ON by default, warm ivory redesigned single-screen mother Android app, and read-only `/dashboard/memories` insights page.
-- **Gate 4 — Everyday Assistance, Music Playback & Safe Actions**: Typed action execution (`action_executions`), Groq multilingual LLM tool router (`openai/gpt-oss-20b`), Voqalize `audira-multi` STT (English, Kannada, Hindi, and natural code-switching), server-side YouTube `video_id` resolution for direct `vnd.youtube:<id>` autoplay, auto-stop of previous playback rows, and live action history on `/dashboard/activity`. *(Family messaging / voice notes intentionally excluded.)*
-- **Gate 4A — Sakhie Everywhere & Temple Travel Assistance**:
-  - **Android Action Gateway** (`app.open`, `media.*`, `android.navigation_back`, `android.scroll`, `accessibility.click`, `travel.open_uber`) with strict backend allowlists.
-  - **Floating Sakhie bubble** (`FloatingBubbleService`) over YouTube & other apps, **Quick Settings tile** (*"Talk to Sakhie"*), and restricted opt-in **AccessibilityService** (no covert monitoring, no OTP/PIN/password access).
-  - **Temple Travel Assistance & Manual Uber Fare Handoff** (`services/api/travel_router.py`, migrations `0006_temple_travel` & `0007_manual_fare_handoff`): full state machine (`DESTINATION_REQUIRED` → `LOCATION_RESOLUTION` → `UBER_HANDOFF_WAITING_FARE` → `AWAITING_CONFIRMATION` → `UBER_HANDOFF_BOOKING` → `USER_REPORTED_BOOKED` / `USER_REPORTED_CANCELLED` / `CANCELLED` / `FAILED`). Manual fare handoff works **without Uber API credentials** (persists `source="user_reported"` provenance and never marks self-reported bookings as provider-verified `BOOKED`). Automatic fare retrieval activates optionally when `UBER_SERVER_TOKEN` is configured.
-- **Gate 4B — Scam Protection, Deep Voqalize, Cross-App Safety, Reliable Reminders & Calling Foundation** ([docs/gate4b-implementation.md](docs/gate4b-implementation.md)):
-  - Deterministic + optional Groq scam engine (`safety_engine.py`, `safety_router.py`, migration `0008_gate4b_safety_and_calling`) with OTP/account redaction, APK attachment honesty, structured follow-up conversation engine, and live SSE Safety Centre updates.
-  - Deep Voqalize integration (`brain.py` v`0.8.0`): `AckConfig`, `IdleConfig` / `on_user_idle`, `on_finalize`, `on_session_end`, `on_error`, and streaming urgent safety warnings.
-  - Opt-in Android `NotificationListenerService` (`SakhieNotificationListener.kt`, zero `READ_SMS`/`RECEIVE_SMS`), on-device redaction & pre-filtering.
-  - Safe PhonePe & Google Pay launch allowlist with hard financial-package accessibility denylist in backend & Android.
-  - Reliable local reminders (`ReminderScheduler`, `ReminderAlarmReceiver`, `ReminderActionReceiver`, `ReminderBootReceiver`) separating delivery from acknowledgement.
-  - Provider-independent `TelephonyProvider` & `SimulatedTelephonyProvider` foundation (`calling_router.py`) enforcing mother calling consent, quiet hours, opt-out, retry limits, and webhook idempotency (real PSTN calls disabled).
+## The call she was waiting for
 
-## Repository Layout
+*A story about why we built Sakhie.*
 
-- `apps/mother-android/`: Kotlin + Jetpack Compose + Material 3 mother app
-- `apps/family-web/`: Next.js + TypeScript + Tailwind family dashboard
-- `services/api/`: FastAPI backend, SQLAlchemy 2 models, Alembic migrations (`0001`–`0008`)
-- `services/agent-brain/`: Self-hosted Voqalize Cortex Brain + Groq multilingual LLM router
-- `infrastructure/`: PostgreSQL 16 and Redis 7 Docker Compose
-- `docs/`: [status](docs/status.md), [API](docs/api.md), [memory](docs/memory.md), [actions](docs/actions.md), [reminders](docs/reminders.md), [consent & auth](docs/consent-and-auth.md), [Gate 4A](docs/gate4a-sakhie-everywhere.md), [Voqalize](docs/integrations/voqalize.md)
+Maa is seventy-five. Her son gave her a smartphone so they would never feel far apart.
 
-## Environment Variables (`.env`)
+It has so many buttons.
 
-Copy `.env.example` to `.env` and fill in your local secrets (never commit `.env`):
+Every evening she sits by the window with it in her lap. She wants to hear a bhajan. She wants to know if this is the tablet for sugar. She wants to tell him the tulsi has new leaves.
+
+She doesn't call. "He must be busy."
+
+He doesn't know she is waiting. When he does call, he asks, "Khana khaya?" She says yes. Two minutes, and it is over.
+
+She once taught him every word he knows. Now she cannot find the one button that would let him hear hers.
+
+**Sakhie is for the hours between those two minutes.**
+
+She only has to speak, in her own language. Her son sets her reminders and stays close to her day. He sees how her day went, so his next call starts with "Maa, tell me about the tulsi."
+
+It is here to make sure there is something to say when he does.
+
+> *She taught me how to speak. The least I can do is make sure she is never left in silence.*
+
+---
+
+## The world Maa has to navigate
+
+Modern smartphones were not designed around the eyes, hands, languages, or daily rhythm of older adults.
+
+- **Small buttons and unfamiliar menus** hide simple tasks like playing a bhajan, checking a reminder, or opening an app.
+- **Language and digital-literacy barriers** turn everyday interactions into guesswork — especially across multilingual Indian households switching naturally between Kannada, Hindi, English, Kanglish, and Hinglish.
+- **Suspicious notifications and scams** — fake bank KYC threats, shortened phishing links, unknown `.apk` attachments, and OTP requests — add real anxiety to receiving a message.
+- **Distance leaves families guessing.** Adult children living in another city or country want to know whether their parent's day feels calm and safe, without turning home into a surveillance system.
+
+According to **HelpAge India's 2024 survey** of **5,169 older people across 20 Tier I and Tier II cities in 10 states** ([HelpAge India, WEAAD 2024 press release](https://www.helpageindia.org/news/weaad-2024-press-release/)):
+
+- **41%** had access to any digital device.
+- **39%** had access to a smartphone.
+- Only **1 in 5** respondents felt comfortable using digital devices.
+
+*(These findings describe the surveyed urban sample of 5,169 older adults in 20 cities across 10 states — they are not presented as universal figures for every older person in India.)*
+
+---
+
+## Meet Sakhie
+
+**Sakhie is a voice-first AI companion for elderly parents, designed to make everyday phone interactions simpler while helping families stay meaningfully connected.**
+
+### Maa's experience — Native Android app
+
+- **Voice-first, single-screen interface** styled in warm ivory, botanical green, and honey gold with large readable typography and a single central talk button.
+- **Multilingual speech** supporting English, Kannada, Hindi, and natural code-switching (Kanglish/Hinglish) through Voqalize's `audira-multi` speech configuration and Groq routing.
+- **Passwordless QR pairing** — Maa scans a QR code from her son's or daughter's dashboard; no email or password entry required on her phone.
+- **Reminders without management clutter** — Maa hears reminders, acknowledges them verbally or via notification buttons, asks to repeat them, or says she could not complete them. She never has to manage reminder schedules.
+- **Everyday assistance & music** — plays devotional music and bhajans directly on YouTube (`vnd.youtube:<id>`), opens allowlisted apps (YouTube, WhatsApp, Spotify, YouTube Music, Camera, Settings, Clock, PhonePe, Google Pay), and adjusts media volume.
+- **Temple travel assistance** — opens Uber with verified pickup/dropoff coordinates and supports manual fare reporting when official Uber Price Estimates API credentials are not configured.
+- **Scam protection warnings** — opt-in notification monitoring with on-device OTP/number redaction, calm risk warnings, and voice-guided follow-up questions.
+- **Explicit confirmation before consequential actions** — Sakhie asks before preparing family call requests, opening Uber to continue after a reported fare, or saving long-term memories.
+
+### Son's or daughter's experience — Family dashboard
+
+- **Role-aware family accounts** (Son / Daughter) with personalized caller identity spoken on Maa's voice calls.
+- **Passwordless QR pairing** to connect Maa's phone safely.
+- **Son/daughter-controlled reminders** — create, edit, pause, resume, cancel, view completion ring & bar graphs, and inspect delivery vs. acknowledgement history.
+- **Consent-gated activity & conversation history** — respects Maa's privacy toggles on every backend API.
+- **Read-only memory insights (`/dashboard/memories`)** — view mother-approved shared memories without silently editing or deleting them.
+- **Safety centre (`/dashboard/safety`)** — live SSE-updated incidents with severity, risk category, provenance, redacted evidence, indicators, advice delivered, and follow-up answers.
+- **Optional reminder escalation policy** — configure delay window, quiet hours, and retry limits; mother retains explicit calling consent and opt-out control.
+
+> **A little more independence for Maa. A little more peace of mind for the family.**
+>
+> Sakhie supports the relationship. It does not replace the son, daughter, or human care.
+
+---
+
+## A day with Maa
+
+*(Walkthrough of implemented Sakhie flows — illustrative scenarios, not recorded production logs.)*
+
+- **Morning — A gentle reminder**
+  At her scheduled time, Maa's phone posts a reminder notification via Android `AlarmManager` with three clear choices (*"I have done it"*, *"Remind again"*, *"Couldn't do it"*) and optional local speech. When she says she completed it, the dashboard records a separate acknowledgement event.
+- **Afternoon — A bhajan by voice**
+  She taps the talk button and asks in Kannada for a Hanuman bhajan. Sakhie resolves a playable YouTube video on the server and launches it directly while keeping a floating Sakhie bubble available on the right edge.
+- **A confusing notification — Calm protection**
+  A suspicious message arrives mentioning an expired KYC and a `.apk` attachment. Sakhie's opt-in `NotificationListenerService` redacts numeric codes on-device, sends only the redacted snippet for analysis, alerts Maa *not* to download or open it, and asks short follow-up questions — never deleting messages, opening links, or pretending the APK binary itself was scanned.
+- **A question about medicine — Safe boundaries**
+  When Maa asks about a tablet, Sakhie stays strictly within safe companion boundaries: it reminds her of what her family scheduled, and never prescribes, diagnoses, or alters dosage instructions.
+- **Going to the temple — Honest ride handoff**
+  Maa says she wants to visit ISKCON Temple. Sakhie resolves the temple, opens Uber with her pickup and destination prefilled, asks her to read back the fare she sees, repeats the reported fare with `user_reported` provenance, cancels cleanly if she says no, or reopens Uber if she confirms yes. It never fabricates a fare or claims a booking Uber did not confirm.
+- **Evening — A better two-minute call**
+  Her son glances at the dashboard to see what Maa chose to share — reminders acknowledged, a safety incident resolved, a confirmed preference — so his call starts with warmth instead of guesswork.
+
+---
+
+## The voice engine behind the relationship: Voqalize
+
+Sakhie treats Voqalize as the **real-time voice runtime**, not just a speech-to-text or text-to-speech wrapper — while keeping reasoning, authorization, business logic, and Android device control cleanly separated in our own services.
+
+### Architecture
+
+```mermaid
+flowchart TD
+    M["Maa speaks (EN / KN / HI / Kanglish / Hinglish)"] --> A["Android App — Voqalize Android SDK (0.1.0-beta.1)"]
+    A -->|"WebRTC voice session"| V["Voqalize Runtime"]
+    V <-->|"Agents SDK / Cortex (0.18.0)"| B["Sakhie Self-Hosted Brain (Python, v0.8.0)"]
+    B -->|"Multilingual intent routing"| L["Groq LLM (openai/gpt-oss-20b)"]
+    B -->|"Validated API calls"| F["FastAPI Backend (Auth, Consent, Policy, SSE)"]
+    F --> P[("PostgreSQL 16 + Redis 7")]
+    F -->|"Pending allowlisted actions"| G["Android Action Gateway"]
+    G --> D["Intents / Media Keys / Floating Bubble / Opt-in Accessibility"]
+    F -.->|"SSE live updates"| W["Family Dashboard (Next.js 16)"]
+    B -->|"Streaming SpeechChunk / Ack / Idle"| V
+    V --> A
+```
+
+### Clear separation of responsibilities
+
+| Layer | Technology & Version | Exact Responsibility in Sakhie |
+|---|---|---|
+| **Voqalize Runtime** | `com.voqalize:voqalize-android:0.1.0-beta.1` + `voqalize-agent-sdk==0.18.0` | WebRTC real-time voice transport, `audira-multi` STT (`en-IN`, `kn`, `hi`, `patience=7`), `aurivox-1/rohan` TTS, `AckConfig(enabled=True)`, `IdleConfig(timeout_ms=15000)`, turn-taking, and streaming `SpeechStart`/`SpeechChunk`/`SpeechEnd` frames. |
+| **Sakhie Self-Hosted Brain** | Python 3.12 (`services/agent-brain`, v`0.8.0`) | Owns conversation logic: connects to Voqalize Cortex (`wss://...`), runs `on_session_start`, `greet`, `on_user_message`, `on_user_idle`, `on_finalize`, `on_session_end`, and `on_error`; routes multilingual intents through Groq (`openai/gpt-oss-20b`); retrieves confirmed memories, due reminders, active travel state, and active safety incidents; streams urgent scam warnings chunk-by-chunk. |
+| **Android Action Gateway** | Kotlin + Jetpack Compose (`minSdk 26`, `targetSdk 36`) | Executes only explicitly allowlisted device operations (`app.open`, `app.return_to_sakhie`, `music.*`, `media.*`, `travel.open_uber`, opt-in `accessibility.*`), manages `FloatingBubbleService`, `SakhieQuickSettingsTile`, opt-in `SakhieNotificationListener`, and `AlarmManager` reminder scheduling. |
+| **FastAPI Backend** | FastAPI `0.115.6`, SQLAlchemy `2.0.36`, Alembic `1.14.0`, PostgreSQL 16, Redis 7 | Enforces authentication, family-relationship authorization, mother-owned consent, deterministic scam-risk floor, action allowlists & financial-app `403` blocks, reminder state machine, manual Uber fare provenance, calling escalation guardrails, audit logging, and SSE live updates. |
+
+> **What Voqalize does *not* do in Sakhie:** Voqalize does not inspect notifications, read SMS inboxes, launch Android apps, control YouTube/Uber, execute UPI transactions, or dial PSTN phone numbers. Android supplies permitted context and executes validated actions; FastAPI enforces consent, authorization, and safety boundaries.
+
+---
+
+## Sakhie Everywhere
+
+Sakhie extends beyond its main screen through explicit, user-controlled Android mechanisms:
+
+- **Floating Sakhie bubble (`FloatingBubbleService`)**: draggable overlay shown over **YouTube**, **Uber**, and **`app.open`** launches when `SYSTEM_ALERT_WINDOW` is granted. Never records audio continuously.
+- **Quick Settings tile (`SakhieQuickSettingsTile`)**: official Android `TileService` (*"Talk to Sakhie"*).
+- **Allowlisted app launching (`AppLaunchAction`)**: YouTube, WhatsApp, Spotify, YouTube Music, Camera, Settings, Clock, PhonePe, and Google Pay.
+- **Return to Sakhie (`app.return_to_sakhie`)**: brings Sakhie back to the foreground and hides the floating bubble **without** requiring `AccessibilityService`.
+- **Restricted opt-in `SakhieAccessibilityService`**: tracks only the foreground package name (`TYPE_WINDOW_STATE_CHANGED`) and refuses `scroll`/`click` inside password fields and financial packages (`com.phonepe.app`, `com.google.android.apps.nbu.paisa.user`, `net.one97.paytm`, `in.org.npci.upiapp`).
+- **System-wide media keys (`MediaAction`)**: `play`, `pause`, `stop`, `next`, `previous`, and `volume_set`.
+
+### Four distinct levels of cross-app capability
+
+| Level | Example in Sakhie | Status |
+|---|---|---|
+| **1. Open an application** | *"Open PhonePe"*, *"Open Google Pay"*, *"Open WhatsApp"*, *"Open Camera"* | Implemented (PhonePe/GPay automated-tested; Uber/YouTube physically verified) |
+| **2. Navigate to a destination** | YouTube direct autoplay (`vnd.youtube:<id>`); Uber prefilled deep link (`https://m.uber.com/ul/?...`) | Implemented & physically verified on iQOO |
+| **3. Perform a user-confirmed action** | Confirming a reported Uber fare, saving a memory candidate, cancelling a travel request | Implemented & physically verified on iQOO |
+| **4. Automate a financial transaction** | Sending money via UPI, entering PIN/OTP, confirming payment or booking | **Deliberately prohibited** |
+
+---
+
+## When a notification becomes a threat
+
+Sakhie's scam-protection pipeline (`services/api/safety_engine.py`, `safety_router.py`, `SakhieNotificationListener.kt`) follows a **privacy-first, deterministic-floor** design:
+
+1. **Opt-in notification access** (`NotificationListenerService`) — Maa explicitly enables *Sakhie Safety Listener* in Android Settings. Sakhie **does not request `READ_SMS` or `RECEIVE_SMS`**.
+2. **On-device pre-filter and redaction** — benign notifications are ignored locally. Before any suspicious snippet leaves the phone, 4–8 digit OTP-like codes and 9–16 digit account-like numbers are replaced with `[REDACTED_CODE]` and `[REDACTED_NUMBER]`.
+3. **Deterministic risk rules (hard floor)** — classifies `low` / `medium` / `high` / `critical` across suspicious `.apk` attachments, unknown-source install requests, shortened/lookalike URLs, fake KYC and account-blocking threats, lottery/prize lures, refund/UPI collect scams, fake customer-care numbers, urgency/coercion, and OTP/PIN requests.
+4. **Honest provenance** — when only a notification text or filename is available for an `.apk`, Sakhie explicitly states the APK binary was **not scanned**.
+5. **Optional contextual LLM enrichment** — Groq analyzes only the already-redacted snippet and can raise (never lower) the deterministic risk level.
+6. **Follow-up conversation engine** — when Maa opens Sakhie, the Brain delivers the urgent warning *first* via streaming `SpeechChunk`s, then asks concise, single-question follow-ups (never asking for an OTP, PIN, or password).
+7. **Live dashboard alerts** — incidents are persisted in `safety_alerts` (migration `0008_gate4b_safety_and_calling`), pushed via SSE to `/dashboard/safety`, and gated by `safety_alert_sharing` consent.
+
+Sakhie **warns and assists** — it never guarantees detection of every scam, never deletes messages, never opens suspicious links or APKs, and never acts on banking apps.
+
+---
+
+## A reminder that can reach her phone
+
+Reminders stay strictly **son/daughter-managed** on the web dashboard. Maa never sees reminder creation or management controls in her Android app.
+
+### Local delivery architecture (works when the UI is closed)
+
+- **Backend source of truth**: FastAPI persists scheduled reminders in PostgreSQL (`reminders` + `reminder_events`).
+- **Android `ReminderScheduler`**: schedules each active reminder locally with `AlarmManager.setExactAndAllowWhileIdle(...)`, falling back gracefully to `setAndAllowWhileIdle(...)` if exact-alarm permission is not granted.
+- **`ReminderAlarmReceiver`**: posts an accessible notification with **"I have done it"**, **"Remind again"**, and **"Couldn't do it"**, plus optional local `TextToSpeech` playback.
+- **`ReminderActionReceiver`**: posts the mother's explicit button response to FastAPI without needing the Compose screen open or auto-starting the microphone.
+- **`ReminderBootReceiver`**: reconciles persisted schedules on `BOOT_COMPLETED`, `TIMEZONE_CHANGED`, and `TIME_CHANGED`.
+
+*(Android note: local reminders cannot fire after the user force-stops the app, revokes notification/alarm permissions, or aggressive OEM battery management kills the process.)*
+
+### Honest reminder states
+
+| State | Meaning |
+|---|---|
+| **Delivered** | A reminder notification or voice prompt was presented. **Does not prove Maa heard it or took medicine.** |
+| **Acknowledged** | Maa explicitly responded (verbally or via notification button). |
+| **Completed** | Recorded only when an explicit supported acknowledgement/completion event is received — never inferred from delivery. |
+
+### Optional outbound calling-agent foundation
+
+Voqalize runs **in-app WebRTC voice sessions** — it does **not** directly dial Indian PSTN phone numbers. To prepare for optional escalation calls without faking capability, Gate 4B implements:
+
+- A provider-independent **`TelephonyProvider`** interface (`services/api/telephony.py`).
+- **`SimulatedTelephonyProvider`** (clearly tagged `is_simulation: true`) for automated tests only.
+- **`reminder_escalation_policies`** and **`reminder_call_attempts`** tables enforcing explicit mother `calling_consent`, `opted_out`, quiet hours (`Asia/Kolkata` aware), retry limits, and webhook idempotency.
+- **Answering a call never acknowledges a reminder** — only an explicit response (`done`, `remind_later`, `cannot_now`) updates reminder state.
+- **Current production status**: **`SAKHIE_TELEPHONY_PROVIDER=disabled`**. No real telephony provider account, credentials, or DLT/consent compliance approval are connected yet.
+
+---
+
+## Built on a real phone, not just a simulator
+
+Verified physical test device: **iQOO Z9 5G — Model `I2302` / `I2302T`** (ADB serial `10BE7C2JB4000E3`).
+
+### Current verification matrix
+
+| Component | Status | Evidence |
+|---|---|---|
+| **FastAPI (`services/api`)** | **16 passed, 0 failed** | `python -m pytest -v` (Gate 0, 2, 3, 4, 4A, 4B, travel & manual fare handoff suites) |
+| **Agent Brain (`services/agent-brain`)** | **8 passed, 0 failed** | `python -m pytest -v` (multilingual intents, Gate 4A/4B prompts, lifecycle hooks, fare extraction, memory, greeting) |
+| **Family Dashboard (`apps/family-web`)** | **Lint 0 errors · Build passed** | `npm run lint` + `npm run build` (`15/15` static routes, Next.js `16.5.3`) |
+| **Database (`PostgreSQL 16`, port `5433`)** | **`0008_gate4b_safety_and_calling (head)`** | `alembic upgrade head` verified live |
+| **Redis (`7.4.12`, port `6379`)** | **Healthy** | `GET /api/v1/health` → `{"api":"healthy","database":"healthy","redis":"healthy"}` |
+| **Android APK (`apps/mother-android`)** | **`BUILD SUCCESSFUL in 2m 2s`** | `:app:assembleDebug` (latest Gate 4B build) |
+| **Physical iQOO — Gate 0 / 2 / 3 / 4 / 4A** | **Physically verified** | Live voice (`aurivox-1/rohan`), QR pairing, reminder acknowledgement, Kannada YouTube autoplay (`WtfX3-bF0-A`), Uber handoff (`travel.open_uber` → `completed`), verbal fare saved (`599` INR, `user_reported`), verbal cancel (`CANCELLED`), floating bubble over Uber, `app.return_to_sakhie` (`completed`) |
+| **Physical iQOO — Gate 4B** | **Pending USB reconnect** | Automated tests and APK build passed; physical verification of `NotificationListenerService`, PhonePe/GPay launch, and `AlarmManager` reminder while closed awaits reconnecting `10BE7C2JB4000E3` |
+
+*(Known Android OS note: on iQOO/OriginOS, background battery optimization may suspend Sakhie when YouTube takes foreground audio focus. Tapping the floating Sakhie bubble or **"Back to App"** notification stops YouTube and returns cleanly; setting Battery Usage to **Unrestricted** prevents background suspension.)*
+
+---
+
+## The engineering behind Sakhie
+
+| Layer | Technologies Confirmed in Repo |
+|---|---|
+| **Mother Android App** | Kotlin, Jetpack Compose (`compose-bom:2024.12.01`), Material 3, Android SDK (`minSdk 26`, `targetSdk 36`), OkHttp `4.12.0`, ML Kit Code Scanner `16.1.0`, `AlarmManager`, `NotificationListenerService`, `AccessibilityService`, `TileService`, `TextToSpeech` |
+| **Voice Runtime & Brain** | Voqalize Android SDK `0.1.0-beta.1` (WebRTC), Voqalize Python Agents SDK `0.18.0` (Cortex), Python `3.12`, Groq (`openai/gpt-oss-20b`), `httpx 0.28.1` |
+| **Backend & Data** | FastAPI `0.115.6`, Uvicorn `0.34.0`, SQLAlchemy `2.0.36`, Alembic `1.14.0` (`0001`–`0008`), PostgreSQL 16 (`psycopg 3.2.3`), Redis 7 (`redis 5.2.1`), Server-Sent Events (SSE) |
+| **Family Dashboard** | Next.js `16.5.3`, React `19.3.1`, TypeScript `5`, Tailwind CSS `4.3.3`, `lucide-react`, `qrcode.react` |
+| **Infrastructure** | Docker Compose (`infrastructure/docker-compose.yml`) |
+
+### Key engineering challenges solved
+
+- **Voice reliability vs. reasoning separation**: keeping WebRTC transport, turn-taking, acknowledgements, and idle prompts inside Voqalize while running intent routing, safety rules, and backend calls in our self-hosted Brain.
+- **Per-session voice & STT tuning**: enforcing `tts.voice="aurivox-1/rohan"` and `stt.model="audira-multi"` (`["en-IN", "kn", "hi"]`, `patience=7`), plus phonetic `ISKCON` STT variants (`iskan`, `iskon`, `iscon`, `ಇಸ್ಕಾನ್`, `इस्कॉन`, `इस्कन`) so real speech errors don't break navigation.
+- **Session expiry & token safety**: DB-backed `AuthSession` tokens verified across Android polling, Brain requests, and dashboard routes.
+- **Honest Uber handoff without API credentials**: persisting `user_reported` fare provenance separately from official API estimates (`UBER_SERVER_TOKEN`) and never marking self-reported outcomes as provider-verified `BOOKED`.
+- **Android background reality**: using `AlarmManager` + boot/timezone receivers for reminders, `FloatingBubbleService` for cross-app return, and `app.return_to_sakhie` so returning from Uber works even without AccessibilityService.
+- **Privacy & policy-aligned scam checks**: opting into `NotificationListenerService` with on-device OTP/number redaction instead of invasive `READ_SMS`/`RECEIVE_SMS`.
+
+---
+
+## Trust is part of the architecture
+
+- **Mother-owned consent** (`consent_preferences`): controls transcript sharing, activity sharing, reminder status sharing, safety alert sharing, memory sharing, and calling consent — enforced on FastAPI endpoints, not just hidden in the UI.
+- **Scoped relationship authorization**: a son or daughter can access only mothers with an accepted family pairing.
+- **Sensitive data redaction**: 4–8 digit OTP-like codes and 9–16 digit account numbers are redacted before persistence or LLM calls.
+- **Audit logging**: privileged actions, consent changes, memory updates, travel events, and safety incidents are recorded in `audit_events`.
+- **Memory confirmation**: memories require explicit confirmation before becoming active; contradictions are flagged rather than silently overwritten.
+- **What Sakhie deliberately does *not* do**:
+  - No continuous covert microphone listening or hidden camera/screen monitoring.
+  - No `READ_SMS` / `RECEIVE_SMS` inbox scraping.
+  - No automatic APK installs, link opening, message deletion, or replies.
+  - No automated UPI payments, transfers, PIN entry, OTP entry, or banking automation.
+  - No medical diagnosis, prescriptions, or dosage changes.
+  - No impersonation of family members in reminder calls.
+  - No fabricated fares, bookings, scan results, or call outcomes.
+
+---
+
+## Experience Sakhie
+
+### Repository layout
+
+- `apps/mother-android/` — Kotlin + Jetpack Compose mother app
+- `apps/family-web/` — Next.js + TypeScript family dashboard
+- `services/api/` — FastAPI backend, SQLAlchemy 2 models, Alembic migrations (`0001`–`0008`)
+- `services/agent-brain/` — Self-hosted Voqalize Cortex Brain + Groq multilingual router
+- `infrastructure/` — Docker Compose for PostgreSQL 16 and Redis 7
+- `docs/` — [status](docs/status.md), [Gate 4A](docs/gate4a-sakhie-everywhere.md), [Gate 4B](docs/gate4b-implementation.md), [API](docs/api.md), [memory](docs/memory.md), [actions](docs/actions.md), [reminders](docs/reminders.md), [consent & auth](docs/consent-and-auth.md), [Voqalize](docs/integrations/voqalize.md), [security](docs/security/SECURITY.md)
+
+### Screenshots to capture
+
+*(No fabricated or stock images are included. Real screenshots have not yet been committed to the repository; capture and add these from the physical iQOO and dashboard:)*
+
+- Mother Android home screen (warm ivory single-screen voice button)
+- Floating Sakhie bubble visible over YouTube and Uber
+- Uber manual fare return banner
+- Opt-in Notification Access warning notification (simulated scam)
+- Scheduled reminder notification with 3 response buttons
+- Family dashboard Overview, Reminders (with Escalation Policy), and Safety Centre
+
+### Environment variables (`.env`)
+
+Copy [`.env.example`](.env.example) to `.env` and populate your own local values (never commit `.env`):
 
 ```env
 VOQALIZE_AGENT_ID=
@@ -45,11 +306,10 @@ REDIS_URL=redis://127.0.0.1:6379/0
 GROQ_API_KEY=
 GROQ_MODEL=openai/gpt-oss-20b
 UBER_SERVER_TOKEN=
+SAKHIE_TELEPHONY_PROVIDER=disabled
 ```
 
-*(Optional: `UBER_SERVER_TOKEN` enables official Uber Price Estimates API; without it, Sakhie uses the official Uber deep-link handoff and never fabricates fares.)*
-
-## Run Locally
+### Run locally (Windows PowerShell)
 
 ```powershell
 # 1. Start PostgreSQL (5433) and Redis (6379)
@@ -57,53 +317,66 @@ $env:POSTGRES_HOST_PORT = "5433"
 $env:REDIS_HOST_PORT = "6379"
 docker compose -f infrastructure/docker-compose.yml up -d
 
-# 2. Apply database migrations
+# 2. Apply migrations
 cd services/api
 $env:DATABASE_URL = "postgresql+psycopg://sakhie:sakhie@127.0.0.1:5433/sakhie"
 ..\..\.venv\Scripts\alembic.exe upgrade head
 
-# 3. Run FastAPI backend (port 8001)
+# 3. Start FastAPI backend (port 8001)
 $env:REDIS_URL = "redis://127.0.0.1:6379/0"
 ..\..\.venv\Scripts\python.exe -m uvicorn main:app --host 127.0.0.1 --port 8001
 
-# 4. Run Voqalize Cortex Agent Brain (new terminal)
+# 4. Start Voqalize Cortex Agent Brain (new terminal)
 cd services/agent-brain
 ..\..\.venv\Scripts\python.exe run_brain.py
 
-# 5. Run Family Dashboard (new terminal)
+# 5. Start Family Dashboard (new terminal)
 cd apps/family-web
 npm install
 npm run dev
 ```
 
-## Build Android APK
+### Build Android APK
 
 ```powershell
 .\.gradle-runtime\gradle-8.11.1\bin\gradle.bat `
   -p apps/mother-android :app:assembleDebug -PSAKHIE_API_BASE_URL=http://127.0.0.1:8001
 ```
 
-## Tests
+### Run tests & checks
 
 ```powershell
+# FastAPI tests
 cd services/api
 ..\..\.venv\Scripts\python.exe -m pytest -v
 
+# Agent Brain tests
 cd ../agent-brain
 ..\..\.venv\Scripts\python.exe -m pytest -v
 
+# Family Dashboard lint & production build
 cd ../../apps/family-web
 npm run lint
 npm run build
 ```
 
-## Documentation
+---
 
-- [docs/status.md](docs/status.md)
-- [docs/api.md](docs/api.md)
-- [docs/memory.md](docs/memory.md)
-- [docs/actions.md](docs/actions.md)
-- [docs/gate4a-sakhie-everywhere.md](docs/gate4a-sakhie-everywhere.md)
-- [docs/reminders.md](docs/reminders.md)
-- [docs/consent-and-auth.md](docs/consent-and-auth.md)
-- [docs/integrations/voqalize.md](docs/integrations/voqalize.md)
+## What's next
+
+- **Completed (implemented & automated-tested)**: Gate 0 voice pipeline, Gate 2 QR pairing & son-managed reminders, Gate 3 mother-owned memory, Gate 4 multilingual actions & YouTube autoplay, Gate 4A Sakhie Everywhere & manual Uber fare handoff, and Gate 4B scam engine, deep Voqalize lifecycle/streaming, opt-in `NotificationListenerService`, PhonePe/GPay safe launch with accessibility block, `AlarmManager` reminders, and calling-agent foundation.
+- **Physically verified (iQOO `10BE7C2JB4000E3`)**: Gates 0, 2, 3, 4, and 4A (including manual Uber fare handoff, floating bubble, `app.return_to_sakhie`, and Kannada YouTube autoplay).
+- **Pending verification**: Physical iQOO verification of Gate 4B (opt-in notification listener on simulated scam, PhonePe/GPay launch, and `AlarmManager` reminder firing while Sakhie is closed/swiped from recents).
+- **Planned (not yet implemented)**: Connecting an approved Indian PSTN telephony provider with DLT/consent compliance to replace `SimulatedTelephonyProvider`, optional Uber Price Estimates API when `UBER_SERVER_TOKEN` is provisioned, FCM push backup for reminder sync, and capturing committed screenshots/demo video.
+
+---
+
+## References
+
+- HelpAge India — *WEAAD 2024 Press Release* (digital access survey of 5,169 older people across 20 cities in 10 states): https://www.helpageindia.org/news/weaad-2024-press-release/
+- Voqalize Documentation — [How It Works](https://docs.voqalize.com/how-it-works/) · [Mobile SDK](https://docs.voqalize.com/build/mobile/) · [Voice & Language](https://docs.voqalize.com/build/voice-and-language/) · [Brain](https://docs.voqalize.com/build/brain/) · [Speaking](https://docs.voqalize.com/build/brain/speaking/) · [Testing](https://docs.voqalize.com/build/testing/)
+- Project documentation: [docs/status.md](docs/status.md) · [docs/gate4a-sakhie-everywhere.md](docs/gate4a-sakhie-everywhere.md) · [docs/gate4b-implementation.md](docs/gate4b-implementation.md) · [docs/security/SECURITY.md](docs/security/SECURITY.md)
+
+---
+
+*Built so the next time her phone rings, there is something warm to talk about — like the new leaves on the tulsi.*
