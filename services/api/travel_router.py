@@ -42,6 +42,42 @@ KNOWN_TEMPLES: dict[str, dict[str, Any]] = {
         "lat": 13.0098,
         "lng": 77.5511,
     },
+    "iskan": {
+        "name": "ISKCON Temple, Rajajinagar",
+        "address": "Hare Krishna Hill, Chord Rd, Rajajinagar, Bengaluru, Karnataka 560010",
+        "lat": 13.0098,
+        "lng": 77.5511,
+    },
+    "iskon": {
+        "name": "ISKCON Temple, Rajajinagar",
+        "address": "Hare Krishna Hill, Chord Rd, Rajajinagar, Bengaluru, Karnataka 560010",
+        "lat": 13.0098,
+        "lng": 77.5511,
+    },
+    "iscon": {
+        "name": "ISKCON Temple, Rajajinagar",
+        "address": "Hare Krishna Hill, Chord Rd, Rajajinagar, Bengaluru, Karnataka 560010",
+        "lat": 13.0098,
+        "lng": 77.5511,
+    },
+    "ಇಸ್ಕಾನ್": {
+        "name": "ISKCON Temple, Rajajinagar",
+        "address": "Hare Krishna Hill, Chord Rd, Rajajinagar, Bengaluru, Karnataka 560010",
+        "lat": 13.0098,
+        "lng": 77.5511,
+    },
+    "इस्कॉन": {
+        "name": "ISKCON Temple, Rajajinagar",
+        "address": "Hare Krishna Hill, Chord Rd, Rajajinagar, Bengaluru, Karnataka 560010",
+        "lat": 13.0098,
+        "lng": 77.5511,
+    },
+    "इस्कन": {
+        "name": "ISKCON Temple, Rajajinagar",
+        "address": "Hare Krishna Hill, Chord Rd, Rajajinagar, Bengaluru, Karnataka 560010",
+        "lat": 13.0098,
+        "lng": 77.5511,
+    },
     "bull temple": {
         "name": "Dodda Ganapathi & Bull Temple, Basavanagudi",
         "address": "Bull Temple Rd, Basavanagudi, Bengaluru, Karnataka 560004",

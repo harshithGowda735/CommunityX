@@ -35,6 +35,7 @@ AllowedActionType = Literal[
     "media.previous",
     "media.volume_set",
     "app.open",
+    "app.return_to_sakhie",
     "android.navigation_back",
     "android.scroll",
     "accessibility.click",

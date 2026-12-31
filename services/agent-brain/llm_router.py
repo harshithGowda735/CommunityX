@@ -18,7 +18,7 @@ Respond ONLY with a valid JSON object matching this schema:
   "action": one of [
     "music.play", "music.pause", "music.stop",
     "media.play", "media.next", "media.previous", "media.volume_set",
-    "app.open", "android.navigation_back", "android.scroll", "accessibility.click",
+    "app.open", "app.return_to_sakhie", "android.navigation_back", "android.scroll", "accessibility.click",
     "travel.temple_request", "travel.report_fare", "travel.confirm_booking", "travel.cancel_booking", "travel.report_outcome",
     "family.call_request",
     "reminder.acknowledged", "reminder.not_completed", "reminder.repeat_requested", "reminder.unable_to_complete",
@@ -35,7 +35,7 @@ Respond ONLY with a valid JSON object matching this schema:
   "category": string or null (for music: devotional/music; for memory: preference/daily_routine/family_relationship/important_date/personal_context),
   "content": string or null (clean factual memory statement if action is memory.candidate),
   "needs_clarification": boolean,
-  "spoken_reply": string (short, warm, natural 1-2 sentence reply in the mother's language/style)
+  "spoken_reply": string (short, warm, natural 1-2 sentence reply in the EXACT language the user spoke — if the transcript is in English, reply in English; if Kannada, reply in Kannada; if Hindi, reply in Hindi)
 }}
 
 Manual Uber fare handoff rules (English, Kannada, Hindi, Kanglish, Hinglish):

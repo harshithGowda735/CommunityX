@@ -259,8 +259,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        // Detect return from Uber without auto-activating the microphone
+        // Detect return from Uber once without auto-activating the microphone
         if (prefs.getBoolean("travel_handoff_pending", false)) {
+            prefs.edit().putBoolean("travel_handoff_pending", false).apply()
             statusTextState?.value = "Welcome back from Uber. Tap the button to share the fare or outcome."
         }
     }

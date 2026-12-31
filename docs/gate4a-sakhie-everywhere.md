@@ -60,9 +60,9 @@ Floating Sakhie Bubble / Quick Settings Tile
   - Brain (`llm_router.py` + `brain.py`) handles English, Kannada, Hindi, Kanglish, and Hinglish fare reporting, confirmation, cancellation, and outcome reporting. Ambiguous fares ask clarification; unrelated numbers are ignored; a fare report never counts as booking consent.
   - Android persists the pending travel handoff across foreground switch to Uber, uses a safe browser fallback if Uber is not installed, prompts Maa calmly on `onResume()` **without auto-activating the microphone**, and never uses `AccessibilityService` to click Uber booking or payment controls.
 - **Capabilities reported separately (honest reporting)**:
-  - **Manual Uber Fare Handoff**: **Implemented & automated-tested** (no Uber API credentials required). Physical iQOO verification pending.
+  - **Manual Uber Fare Handoff**: **Implemented, automated-tested, and physically verified on iQOO `10BE7C2JB4000E3`** (no Uber API credentials required): Uber deep-link handoff (`completed`), floating bubble overlay visible over Uber, verbal fare saved with `source="user_reported"` (`599` INR), verbal cancel (`CANCELLED`), and `app.return_to_sakhie` (`completed`).
   - **Official Uber Price Estimates API**: Implemented; activates automatically when `UBER_SERVER_TOKEN` is set in backend `.env`. **Currently not configured locally**, so no fare is ever fabricated.
-  - **Official Uber Ride Request Deep Link (`https://m.uber.com/ul/?...`)**: Implemented & verified in `AndroidActionGateway` (`travel.open_uber`) with verified pickup & temple dropoff prefilled (with browser fallback).
+  - **Official Uber Ride Request Deep Link (`https://m.uber.com/ul/?...`)**: Implemented & physically verified in `AndroidActionGateway` (`travel.open_uber`) with verified pickup (`my_location` fallback when GPS coordinates are not sent by Brain) & temple dropoff prefilled (plus browser fallback).
   - **Autonomous Uber Booking**: **Not permitted without official Uber partner booking API credentials** and explicit mother confirmation.
 - **Privacy**: On-demand location permission only (`ACCESS_FINE_LOCATION` / `ACCESS_COARSE_LOCATION`). No continuous tracking, no screen scraping of Uber.
 

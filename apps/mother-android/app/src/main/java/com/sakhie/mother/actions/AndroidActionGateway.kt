@@ -3,6 +3,8 @@ package com.sakhie.mother.actions
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import com.sakhie.mother.FloatingBubbleService
+import com.sakhie.mother.MainActivity
 import com.sakhie.mother.PlaybackExecutor
 import com.sakhie.mother.SakhieAccessibilityService
 
@@ -48,7 +50,32 @@ object AndroidActionGateway {
                 if (pkg.isBlank()) {
                     ActionResult("failed", action.type, "Missing application name")
                 } else {
-                    AppLaunchAction.open(context, pkg)
+                    val res = AppLaunchAction.open(context, pkg)
+                    if (res.status == "completed") {
+                        FloatingBubbleService.show(context)
+                    }
+                    res
+                }
+            }
+
+            "app.return_to_sakhie" -> {
+                try {
+                    FloatingBubbleService.hide(context)
+                    context.getSharedPreferences("sakhie_pairing", Context.MODE_PRIVATE)
+                        .edit()
+                        .putBoolean("travel_handoff_pending", false)
+                        .apply()
+                    val returnIntent = Intent(context, MainActivity::class.java).apply {
+                        addFlags(
+                            Intent.FLAG_ACTIVITY_NEW_TASK or
+                                Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
+                                Intent.FLAG_ACTIVITY_SINGLE_TOP
+                        )
+                    }
+                    context.startActivity(returnIntent)
+                    ActionResult("completed", action.type, "Returned to Sakhie", "Sakhie")
+                } catch (e: Exception) {
+                    ActionResult("failed", action.type, e.message ?: "Could not return to Sakhie")
                 }
             }
 
@@ -116,6 +143,7 @@ object AndroidActionGateway {
                             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         }
                         context.startActivity(intent)
+                        FloatingBubbleService.show(context)
                         ActionResult("completed", action.type, "Opened Uber for review", "Uber Auto")
                     } catch (_: android.content.ActivityNotFoundException) {
                         // Safe browser fallback when Uber app is not installed
@@ -125,6 +153,7 @@ object AndroidActionGateway {
                                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                             }
                             context.startActivity(webIntent)
+                            FloatingBubbleService.show(context)
                             ActionResult("completed", action.type, "Opened Uber link in browser", "Uber Web")
                         } catch (e: Exception) {
                             ActionResult("failed", action.type, e.message ?: "Uber app and browser handoff unavailable")

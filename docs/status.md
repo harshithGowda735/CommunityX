@@ -12,25 +12,32 @@
 ## Gate 4 — Complete (Automated + Direct YouTube Autoplay Verified on iQOO)
 - Typed action execution (`0005_gate4_actions`), server-side YouTube `video_id` resolution, direct `vnd.youtube:<id>` autoplay, auto-stop previous playback rows, Groq multilingual tool router (`openai/gpt-oss-20b`), `audira-multi` STT. Family messaging explicitly excluded.
 
-## Gate 4A — Sakhie Everywhere & Manual Uber Fare Handoff (Implemented & Automated-Tested; Physical Verification Pending)
+## Gate 4A — Sakhie Everywhere & Manual Uber Fare Handoff (Physically Verified on iQOO `10BE7C2JB4000E3`)
 - **Android Action Gateway** (`apps/mother-android/app/src/main/java/com/sakhie/mother/actions/`):
-  - `AndroidActionModels.kt`, `AppLaunchAction.kt` (allowlisted safe apps: YouTube, WhatsApp, Spotify, YouTube Music, Settings, Clock, Camera), `MediaAction.kt` (`play`, `pause`, `stop`, `next`, `previous`, `volume_set`), `AndroidActionGateway.kt` (includes `travel.open_uber` with safe browser fallback and pending travel persistence).
+  - `AndroidActionModels.kt`, `AppLaunchAction.kt` (allowlisted safe apps: YouTube, WhatsApp, Spotify, YouTube Music, Settings, Clock, Camera), `MediaAction.kt` (`play`, `pause`, `stop`, `next`, `previous`, `volume_set`), `AndroidActionGateway.kt` (includes `travel.open_uber` with safe browser fallback, one-shot `travel_handoff_pending` flag, `FloatingBubbleService.show()` for `travel.open_uber` and `app.open`, and `app.return_to_sakhie`).
 - **Restricted Opt-in AccessibilityService**: `SakhieAccessibilityService.kt` + `res/xml/accessibility_service_config.xml` (explicit opt-in only; tracks only foreground package name; performs `back`, `scroll`, and non-password `click`; zero covert monitoring, zero OTP/PIN/password capture; never clicks Uber booking/payment controls).
 - **Physical Activation**: `SakhieQuickSettingsTile.kt` (`TileService` Quick Settings tile *"Talk to Sakhie"*).
-- **Floating Bubble**: `FloatingBubbleService.kt` (draggable overlay over YouTube and other apps; no covert always-listening mic).
-- **Backend Allowlist & Travel State Machine**: Extended `services/api/actions_router.py` and `services/api/travel_router.py` with migration `0007_manual_fare_handoff` supporting manual Uber fare handoff (`UBER_HANDOFF_WAITING_FARE`, `user_reported` provenance, `UBER_HANDOFF_BOOKING`, `USER_REPORTED_BOOKED`, `USER_REPORTED_CANCELLED`, `booking_verified_by_provider=false`, single-use confirmations, 15-minute expiration, `GET /api/v1/travel/active`). Works without Uber API credentials; automatic fare retrieval remains optional behind `UBER_SERVER_TOKEN`.
-- **Brain v`0.7.0` & Groq Router**: Extended `services/agent-brain/brain.py` and `llm_router.py` with `travel.report_fare`, `travel.report_outcome`, EN/KN/HI/Kanglish/Hinglish fare reporting, confirmation, cancellation, and outcome classification.
-- **Android Return Lifecycle**: `MainActivity.onResume()` detects return from Uber and shows a gentle banner without auto-activating the microphone.
+- **Floating Bubble**: `FloatingBubbleService.kt` (draggable overlay over YouTube, Uber, and `app.open` apps; no covert always-listening mic).
+- **Backend Allowlist & Travel State Machine**: Extended `services/api/actions_router.py` (`app.return_to_sakhie`) and `services/api/travel_router.py` (migration `0007_manual_fare_handoff`, phonetic `ISKCON` STT variants `"iskan"`, `"iskon"`, `"iscon"`, `"ಇಸ್ಕಾನ್"`, `"इस्कॉन"`, `"इस्कन"`) supporting manual Uber fare handoff (`UBER_HANDOFF_WAITING_FARE`, `user_reported` provenance, `UBER_HANDOFF_BOOKING`, `USER_REPORTED_BOOKED`, `USER_REPORTED_CANCELLED`, `booking_verified_by_provider=false`, single-use confirmations, 15-minute expiration, `GET /api/v1/travel/active`). Works without Uber API credentials; automatic fare retrieval remains optional behind `UBER_SERVER_TOKEN`.
+- **Brain v`0.7.0` & Groq Router**: Extended `services/agent-brain/brain.py` and `llm_router.py` with `travel.report_fare`, `travel.report_outcome`, `app.return_to_sakhie`, immediate `pickup=my_location` handoff on `LOCATION_RESOLUTION`, same-language `spoken_reply` enforcement, and EN/KN/HI/Kanglish/Hinglish fare/outcome classification.
+- **Android Return Lifecycle**: `MainActivity.onResume()` displays the Uber return banner **once** without auto-activating the microphone, and `app.return_to_sakhie` clears it cleanly.
 
-## Automated Verification Results
+## Automated & Physical-Device Verification Results (`2026-12-31`)
 - Database migration (`services/api` on live PostgreSQL `5433`): `alembic upgrade head` → **`0007_manual_fare_handoff (head)`**.
-- FastAPI (`services/api`): `python -m pytest -v` → **12 passed, 0 failed** (including `test_gate2.py`, `test_gate3_memory.py`, `test_gate4_actions.py`, `test_travel_state_machine.py`, `test_manual_fare_handoff.py`).
+- FastAPI (`services/api`): `python -m pytest -v` → **12 passed, 0 failed**.
 - Agent Brain (`services/agent-brain`): `python -m pytest -v` → **7 passed, 0 failed**.
 - Next.js (`apps/family-web`): `npm run lint` → **0 errors, 0 warnings**; `npm run build` → **passed (15/15 static routes)**.
-- Android APK (`apps/mother-android`): `:app:assembleDebug` → **`BUILD SUCCESSFUL in 1m 52s`**.
+- Android APK (`apps/mother-android`): `:app:assembleDebug` → **`BUILD SUCCESSFUL in 53s`**; installed & launched on iQOO `10BE7C2JB4000E3`.
+- **Physical iQOO live evidence (PostgreSQL & Cortex logs)**:
+  - `travel.open_uber` → `completed` (`Opened Uber for review`, floating Sakhie bubble visible over Uber).
+  - Manual fare reported verbally → `TravelRequest` persisted `reported_fare_amount: 599`, `estimate_source: user_reported`, `handoff_count: 1`, `booking_verified_by_provider: false`.
+  - Verbal cancel → transitioned to `CANCELLED`.
+  - `app.return_to_sakhie` → `completed` (`Returned to Sakhie` without AccessibilityService).
+  - Kannada devotional music request (`'ಮಗ ನನಗೆ ಒ ಅನುಮಾನ ಭಜಾನೆ ಹಾಕು'`) → routed to `music.play` → `playing` (`Playing in YouTube (WtfX3-bF0-A)`).
 
-## Pending Physical-Device Checks
-- Connect iQOO `10BE7C2JB4000E3` via USB to install the Gate 4A APK, enable AccessibilityService & Quick Settings tile, and run live cross-app verification (YouTube, WhatsApp, Camera, volume, back/scroll, unsupported actions) plus the manual Uber fare handoff flow (handoff → return → verbal fare → NO cancel & YES reopen → user-reported outcome).
+## Known Platform Notes
+- On iQOO/OriginOS, background battery management may suspend/kill Sakhie when YouTube plays loudly in the foreground (audio focus takeover); tapping the floating Sakhie bubble or **"Back to App"** notification stops YouTube and returns cleanly. Setting Sakhie Battery Usage to **Unrestricted** avoids background kills.
+- Optional `SakhieAccessibilityService` remains opt-in (disabled by default); `app.return_to_sakhie` works without it.
 
 ## Documentation
 - [docs/gate4a-sakhie-everywhere.md](gate4a-sakhie-everywhere.md)

@@ -457,6 +457,7 @@ class SakhieBrain(Brain):
         who = self._caregiver_name or "your family"
 
         # 0. Multilingual LLM Tool Router (Groq) when GROQ_API_KEY is configured
+        print(f"[brain] user_text={message.text!r} travel_state={self._active_travel.get('state') if self._active_travel else 'IDLE'}", flush=True)
         routed = await route_with_groq(
             message.text,
             caregiver_name=self._caregiver_name,
@@ -466,6 +467,7 @@ class SakhieBrain(Brain):
             activation_source=self._activation_source,
             pending_travel_state=self._active_travel.get("state") if self._active_travel else "IDLE",
         )
+        print(f"[brain] groq_routed={routed}", flush=True)
         if routed is not None:
             action = routed.get("action")
             spoken = str(routed.get("spoken_reply") or "").strip()
@@ -474,7 +476,9 @@ class SakhieBrain(Brain):
                 if self._active_travel:
                     await self.backend.cancel_travel(str(self._active_travel["id"]))
                     self._active_travel = None
-                yield SpeechChunk(spoken or "Okay Maa, I have cancelled the temple ride request. Nothing was booked.")
+                if self._mother_id and self.backend.enabled:
+                    await self.backend.propose_action(self._mother_id, "app.return_to_sakhie", {})
+                yield SpeechChunk(spoken or "Okay Maa, I have cancelled the temple ride request and brought you back to Sakhie. Nothing was booked.")
                 yield SpeechEnd()
                 return
 
@@ -548,10 +552,28 @@ class SakhieBrain(Brain):
                         if st == "DESTINATION_REQUIRED":
                             yield SpeechChunk(spoken or "Okay Maa. Which temple would you like to visit?")
                         elif st == "LOCATION_RESOLUTION":
-                            yield SpeechChunk(
-                                spoken
-                                or f"Okay Maa, I found {tr.get('destination_name')}. Please allow location on your phone so I can check your pickup point and open Uber."
-                            )
+                            if tr.get("uber_deep_link"):
+                                handed = await self.backend.handoff_travel(str(tr["id"]))
+                                if handed:
+                                    self._active_travel = handed
+                                await self.backend.propose_action(
+                                    self._mother_id,
+                                    "travel.open_uber",
+                                    {
+                                        "uber_deep_link": tr["uber_deep_link"],
+                                        "destination": tr.get("destination_name", ""),
+                                        "travel_id": tr["id"],
+                                    },
+                                )
+                                yield SpeechChunk(
+                                    f"Maa, I found {tr.get('destination_name')}. Opening Uber with your current location as pickup. "
+                                    "Please check the auto fare displayed in Uber and tell me when you can see it."
+                                )
+                            else:
+                                yield SpeechChunk(
+                                    spoken
+                                    or f"Okay Maa, I found {tr.get('destination_name')}. Please allow location on your phone so I can check your pickup point and open Uber."
+                                )
                         elif st == "AWAITING_CONFIRMATION":
                             fare = tr.get("fare_estimate_text")
                             if fare and tr.get("estimate_source") == "uber_api":
@@ -617,10 +639,17 @@ class SakhieBrain(Brain):
                 yield SpeechEnd()
                 return
 
+            if action == "app.return_to_sakhie":
+                if self._mother_id and self.backend.enabled:
+                    await self.backend.propose_action(self._mother_id, "app.return_to_sakhie", {})
+                yield SpeechChunk(spoken or "Okay Maa, bringing you back to Sakhie.")
+                yield SpeechEnd()
+                return
+
             if action == "android.navigation_back":
                 if self._mother_id and self.backend.enabled:
-                    await self.backend.propose_action(self._mother_id, "android.navigation_back", {})
-                yield SpeechChunk(spoken or "Okay Amma, going back.")
+                    await self.backend.propose_action(self._mother_id, "app.return_to_sakhie", {})
+                yield SpeechChunk(spoken or "Okay Maa, bringing you back to Sakhie.")
                 yield SpeechEnd()
                 return
 
