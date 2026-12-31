@@ -14,12 +14,19 @@ Sakhie is a care-first, voice-first Android companion for elderly mothers, paire
   - **Android Action Gateway** (`app.open`, `media.*`, `android.navigation_back`, `android.scroll`, `accessibility.click`, `travel.open_uber`) with strict backend allowlists.
   - **Floating Sakhie bubble** (`FloatingBubbleService`) over YouTube & other apps, **Quick Settings tile** (*"Talk to Sakhie"*), and restricted opt-in **AccessibilityService** (no covert monitoring, no OTP/PIN/password access).
   - **Temple Travel Assistance & Manual Uber Fare Handoff** (`services/api/travel_router.py`, migrations `0006_temple_travel` & `0007_manual_fare_handoff`): full state machine (`DESTINATION_REQUIRED` → `LOCATION_RESOLUTION` → `UBER_HANDOFF_WAITING_FARE` → `AWAITING_CONFIRMATION` → `UBER_HANDOFF_BOOKING` → `USER_REPORTED_BOOKED` / `USER_REPORTED_CANCELLED` / `CANCELLED` / `FAILED`). Manual fare handoff works **without Uber API credentials** (persists `source="user_reported"` provenance and never marks self-reported bookings as provider-verified `BOOKED`). Automatic fare retrieval activates optionally when `UBER_SERVER_TOKEN` is configured.
+- **Gate 4B — Scam Protection, Deep Voqalize, Cross-App Safety, Reliable Reminders & Calling Foundation** ([docs/gate4b-implementation.md](docs/gate4b-implementation.md)):
+  - Deterministic + optional Groq scam engine (`safety_engine.py`, `safety_router.py`, migration `0008_gate4b_safety_and_calling`) with OTP/account redaction, APK attachment honesty, structured follow-up conversation engine, and live SSE Safety Centre updates.
+  - Deep Voqalize integration (`brain.py` v`0.8.0`): `AckConfig`, `IdleConfig` / `on_user_idle`, `on_finalize`, `on_session_end`, `on_error`, and streaming urgent safety warnings.
+  - Opt-in Android `NotificationListenerService` (`SakhieNotificationListener.kt`, zero `READ_SMS`/`RECEIVE_SMS`), on-device redaction & pre-filtering.
+  - Safe PhonePe & Google Pay launch allowlist with hard financial-package accessibility denylist in backend & Android.
+  - Reliable local reminders (`ReminderScheduler`, `ReminderAlarmReceiver`, `ReminderActionReceiver`, `ReminderBootReceiver`) separating delivery from acknowledgement.
+  - Provider-independent `TelephonyProvider` & `SimulatedTelephonyProvider` foundation (`calling_router.py`) enforcing mother calling consent, quiet hours, opt-out, retry limits, and webhook idempotency (real PSTN calls disabled).
 
 ## Repository Layout
 
 - `apps/mother-android/`: Kotlin + Jetpack Compose + Material 3 mother app
 - `apps/family-web/`: Next.js + TypeScript + Tailwind family dashboard
-- `services/api/`: FastAPI backend, SQLAlchemy 2 models, Alembic migrations (`0001`–`0007`)
+- `services/api/`: FastAPI backend, SQLAlchemy 2 models, Alembic migrations (`0001`–`0008`)
 - `services/agent-brain/`: Self-hosted Voqalize Cortex Brain + Groq multilingual LLM router
 - `infrastructure/`: PostgreSQL 16 and Redis 7 Docker Compose
 - `docs/`: [status](docs/status.md), [API](docs/api.md), [memory](docs/memory.md), [actions](docs/actions.md), [reminders](docs/reminders.md), [consent & auth](docs/consent-and-auth.md), [Gate 4A](docs/gate4a-sakhie-everywhere.md), [Voqalize](docs/integrations/voqalize.md)

@@ -204,6 +204,7 @@ class ConsentUpdateRequest(BaseModel):
     safety_alert_sharing: bool | None = None
     voice_note_sharing: bool | None = None
     memory_sharing: bool | None = None
+    reminder_call_consent: bool | None = None
 
 
 class ActivityEventOut(BaseModel):

@@ -11,8 +11,10 @@ from sqlalchemy import text
 
 from db import engine
 from actions_router import router as actions_router
+from calling_router import router as calling_router
 from gate2_router import router as gate2_router
 from memory_router import router as memory_router
+from safety_router import router as safety_router
 from travel_router import router as travel_router
 
 
@@ -38,6 +40,8 @@ app.include_router(gate2_router)
 app.include_router(memory_router)
 app.include_router(actions_router)
 app.include_router(travel_router)
+app.include_router(safety_router)
+app.include_router(calling_router)
 
 
 @app.get("/health")

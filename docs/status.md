@@ -22,7 +22,23 @@
 - **Brain v`0.7.0` & Groq Router**: Extended `services/agent-brain/brain.py` and `llm_router.py` with `travel.report_fare`, `travel.report_outcome`, `app.return_to_sakhie`, immediate `pickup=my_location` handoff on `LOCATION_RESOLUTION`, same-language `spoken_reply` enforcement, and EN/KN/HI/Kanglish/Hinglish fare/outcome classification.
 - **Android Return Lifecycle**: `MainActivity.onResume()` displays the Uber return banner **once** without auto-activating the microphone, and `app.return_to_sakhie` clears it cleanly.
 
-## Automated & Physical-Device Verification Results (`2026-12-31`)
+## Gate 4B — Scam Protection, Deep Voqalize, Cross-App Safety, Reliable Reminders & Calling Foundation (Implemented & Automated-Verified; Physical Gate 4B Check Pending)
+- See [docs/gate4b-implementation.md](gate4b-implementation.md) for architecture and setup.
+- **Stage 1 (Scam engine)**: `services/api/safety_engine.py`, `safety_router.py`, migration `0008_gate4b_safety_and_calling` — deterministic risk rules (hard floor) + optional Groq enrichment, APK-attachment honesty, OTP/number redaction, structured follow-up conversation engine, and SSE push (`safety.alert_created`).
+- **Stage 2 (Deep Voqalize `v0.8.0`)**: `AckConfig(enabled=True)`, `IdleConfig(timeout_ms=15000)` + `on_user_idle`, `on_finalize`, `on_session_end`, `on_error`, multi-chunk streaming urgent safety warnings, and active incident context retrieval.
+- **Stage 3 (Opt-in Notification Listener)**: `SakhieNotificationListener.kt` (zero `READ_SMS`/`RECEIVE_SMS`), on-device pre-filter & redaction, calm warning notification without opening links or auto-starting mic.
+- **Stage 4 (Cross-App Safety)**: PhonePe & Google Pay added to `app.open` allowlist with hard financial-package accessibility denylist in both `services/api/actions_router.py` (`403`) and `SakhieAccessibilityService.kt`.
+- **Stage 5 (Reliable Reminders & Calling Foundation)**: `ReminderScheduler.kt` (`AlarmManager`), `ReminderAlarmReceiver.kt`, `ReminderActionReceiver.kt`, `ReminderBootReceiver.kt`; provider-independent `telephony.py` (`TelephonyProvider`, `SimulatedTelephonyProvider`) & `calling_router.py` (real PSTN disabled); updated `/dashboard/safety` and `/dashboard/reminders` (`EscalationPolicyCard`).
+
+## Automated Verification Results (`2026-12-31`, Gate 4B)
+- Database migration (`services/api` on live PostgreSQL `5433`): `alembic upgrade head` → **`0008_gate4b_safety_and_calling (head)`**.
+- FastAPI (`services/api`): `python -m pytest -v` → **16 passed, 0 failed**.
+- Agent Brain (`services/agent-brain`): `python -m pytest -v` → **8 passed, 0 failed**.
+- Next.js (`apps/family-web`): `npm run lint` → **0 errors, 0 warnings**; `npm run build` → **passed (15/15 static routes)**.
+- Android APK (`apps/mother-android`): `:app:assembleDebug` → **`BUILD SUCCESSFUL in 2m 2s`**.
+- **Physical-device Gate 4B test**: Pending USB reconnect (`10BE7C2JB4000E3` not attached during Gate 4B build).
+
+## Automated & Physical-Device Verification Results (`2026-12-31`, Gate 4A Baseline)
 - Database migration (`services/api` on live PostgreSQL `5433`): `alembic upgrade head` → **`0007_manual_fare_handoff (head)`**.
 - FastAPI (`services/api`): `python -m pytest -v` → **12 passed, 0 failed**.
 - Agent Brain (`services/agent-brain`): `python -m pytest -v` → **7 passed, 0 failed**.

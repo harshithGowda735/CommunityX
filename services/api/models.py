@@ -182,6 +182,17 @@ class SafetyAlert(Base):
     action_taken: Mapped[str] = mapped_column(Text, nullable=False)
     follow_up_needed: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     is_simulation: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    source_app: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    evidence_provenance: Mapped[str] = mapped_column(String(48), default="notification_text", nullable=False)
+    risk_category: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    indicators_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    recommended_action: Mapped[str | None] = mapped_column(Text, nullable=True)
+    detection_confidence: Mapped[str] = mapped_column(String(24), default="medium", nullable=False)
+    follow_up_questions_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    follow_up_answers_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    incident_status: Mapped[str] = mapped_column(String(32), default="open", nullable=False, index=True)
+    warning_acknowledged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    redacted_snippet: Mapped[str | None] = mapped_column(Text, nullable=True)
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC), index=True)
 
@@ -275,6 +286,44 @@ class TravelRequest(Base):
     booking_reference: Mapped[str | None] = mapped_column(String(128), nullable=True)
     failure_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     idempotency_key: Mapped[str | None] = mapped_column(String(128), unique=True, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC), index=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
+
+
+class ReminderEscalationPolicy(Base):
+    __tablename__ = "reminder_escalation_policies"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    mother_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), nullable=False, unique=True, index=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    escalation_delay_minutes: Mapped[int] = mapped_column(Integer, nullable=False, default=15)
+    quiet_hours_start: Mapped[str] = mapped_column(String(5), nullable=False, default="21:30")
+    quiet_hours_end: Mapped[str] = mapped_column(String(5), nullable=False, default="07:30")
+    max_attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=2)
+    calling_consent: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    opted_out: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    updated_by_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
+
+
+class ReminderCallAttempt(Base):
+    __tablename__ = "reminder_call_attempts"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    reminder_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("reminders.id"), nullable=False, index=True)
+    mother_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
+    provider: Mapped[str] = mapped_column(String(48), nullable=False, default="simulated")
+    provider_call_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    is_simulation: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="scheduled", index=True)
+    # scheduled | dialing | ringing | answered | no_answer | busy | failed | completed | cancelled | blocked_policy
+    attempt_number: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    idempotency_key: Mapped[str | None] = mapped_column(String(128), unique=True, nullable=True)
+    block_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    mother_response: Mapped[str | None] = mapped_column(String(48), nullable=True)
+    # done | remind_later | cannot_now | unclear
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC), index=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
 

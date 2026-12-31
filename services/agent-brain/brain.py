@@ -5,7 +5,7 @@ from typing import Any
 
 import httpx
 from voqalize.sdk import Brain, SpeechChunk, SpeechEnd, SpeechStart, serve
-from voqalize.sdk.wire import Config, SttConfig, TtsConfig
+from voqalize.sdk.wire import AckConfig, Config, IdleConfig, SttConfig, TtsConfig
 
 from intents import parse_everyday_intent
 from llm_router import route_with_groq
@@ -363,6 +363,63 @@ class ReminderBackendClient:
         except Exception:
             return False
 
+    async def fetch_active_safety_incident(self, mother_id: str) -> dict[str, Any] | None:
+        if not self.enabled or not mother_id:
+            return None
+        try:
+            async with httpx.AsyncClient(timeout=5) as client:
+                r = await client.get(
+                    f"{self.base_url}/api/v1/safety/incidents/active",
+                    params={"mother_id": mother_id},
+                    headers=self._headers(),
+                )
+                if r.status_code == 200:
+                    return r.json().get("active")
+        except Exception:
+            return None
+        return None
+
+    async def analyze_safety_message(self, mother_id: str, text: str, source_app: str = "manual_voice") -> dict[str, Any] | None:
+        if not self.enabled or not mother_id:
+            return None
+        try:
+            async with httpx.AsyncClient(timeout=8) as client:
+                r = await client.post(
+                    f"{self.base_url}/api/v1/safety/analyze",
+                    json={"mother_id": mother_id, "text": text, "source_app": source_app},
+                    headers=self._headers(),
+                )
+                return r.json() if r.status_code == 200 else None
+        except Exception:
+            return None
+
+    async def answer_safety_followup(self, incident_id: str, question_id: str, answer_text: str) -> dict[str, Any] | None:
+        if not self.enabled or not incident_id:
+            return None
+        try:
+            async with httpx.AsyncClient(timeout=6) as client:
+                r = await client.post(
+                    f"{self.base_url}/api/v1/safety/incidents/{incident_id}/answer",
+                    json={"question_id": question_id, "answer_text": answer_text},
+                    headers=self._headers(),
+                )
+                return r.json() if r.status_code == 200 else None
+        except Exception:
+            return None
+
+    async def acknowledge_safety_warning(self, incident_id: str) -> bool:
+        if not self.enabled or not incident_id:
+            return False
+        try:
+            async with httpx.AsyncClient(timeout=6) as client:
+                r = await client.post(
+                    f"{self.base_url}/api/v1/safety/incidents/{incident_id}/acknowledge",
+                    headers=self._headers(),
+                )
+                return r.status_code == 200
+        except Exception:
+            return False
+
     async def propose_action(
         self,
         mother_id: str,
@@ -399,12 +456,24 @@ class SakhieBrain(Brain):
         self._foreground_app: str | None = None
         self._activation_source: str | None = None
         self._active_travel: dict[str, Any] | None = None
+        self._active_incident: dict[str, Any] | None = None
+        self._idle_prompt_sent: bool = False
+
+    def _next_unanswered_question(self) -> dict[str, Any] | None:
+        if not self._active_incident:
+            return None
+        for q in self._active_incident.get("follow_up_questions") or []:
+            if not q.get("answered"):
+                return q
+        return None
 
     async def on_session_start(self, session):
         await session.configure(
             Config(
                 stt=SttConfig(model="audira-multi", languages=["en-IN", "kn", "hi"], patience=7),
                 tts=TtsConfig(language="en-IN", voice="aurivox-1/rohan"),
+                ack=AckConfig(enabled=True),
+                idle=IdleConfig(timeout_ms=15000),
             )
         )
         init = getattr(session, "init", None) or {}
@@ -432,9 +501,45 @@ class SakhieBrain(Brain):
             active_tr = await self.backend.fetch_active_travel(self._mother_id)
             if active_tr:
                 self._active_travel = active_tr
+            active_inc = await self.backend.fetch_active_safety_incident(self._mother_id)
+            if active_inc:
+                self._active_incident = active_inc
+
+    async def on_user_idle(self, session, idle):
+        # Gentle, single check-in only when a safety incident or travel prompt is pending
+        if self._idle_prompt_sent:
+            return
+        if self._active_incident and self._next_unanswered_question():
+            self._idle_prompt_sent = True
+            yield SpeechStart()
+            yield SpeechChunk("Take your time, Maa. You can tell me when you're ready, or I can explain that safety warning again.")
+            yield SpeechEnd()
+        elif self._active_travel and self._active_travel.get("state") == "AWAITING_CONFIRMATION":
+            self._idle_prompt_sent = True
+            yield SpeechStart()
+            yield SpeechChunk("Whenever you're ready, Maa, just say yes to continue or no to cancel.")
+            yield SpeechEnd()
+
+    async def on_finalize(self, session, fin):
+        print(f"[brain] session_finalized mother={self._mother_id}", flush=True)
+
+    async def on_session_end(self, session):
+        print(f"[brain] session_ended mother={self._mother_id}", flush=True)
+        self._idle_prompt_sent = False
+
+    async def on_error(self, session, error):
+        print(f"[brain] session_error={error}", flush=True)
 
     async def greet(self, session):
         caller = self._caregiver_name
+        if self._active_incident and self._active_incident.get("incident_status") in ("open", "awaiting_followup"):
+            title = self._active_incident.get("title", "a suspicious message")
+            next_q = self._next_unanswered_question()
+            follow = f" {next_q['question']}" if next_q else ""
+            return (
+                f"Wait Maa, I noticed a safety warning about {title}. "
+                f"Please do not open links, download files, or share any OTP or PIN.{follow}"
+            )
         if self._active_reminder:
             title = self._active_reminder.get("title", "your reminder")
             desc = self._active_reminder.get("description") or ""
@@ -457,7 +562,13 @@ class SakhieBrain(Brain):
         who = self._caregiver_name or "your family"
 
         # 0. Multilingual LLM Tool Router (Groq) when GROQ_API_KEY is configured
-        print(f"[brain] user_text={message.text!r} travel_state={self._active_travel.get('state') if self._active_travel else 'IDLE'}", flush=True)
+        self._idle_prompt_sent = False
+        inc_summary = (
+            f"{self._active_incident.get('risk_category')} ({self._active_incident.get('severity')})"
+            if self._active_incident
+            else None
+        )
+        print(f"[brain] user_text={message.text!r} travel_state={self._active_travel.get('state') if self._active_travel else 'IDLE'} incident={inc_summary}", flush=True)
         routed = await route_with_groq(
             message.text,
             caregiver_name=self._caregiver_name,
@@ -466,11 +577,60 @@ class SakhieBrain(Brain):
             foreground_app=self._foreground_app,
             activation_source=self._activation_source,
             pending_travel_state=self._active_travel.get("state") if self._active_travel else "IDLE",
+            active_safety_incident=inc_summary,
         )
         print(f"[brain] groq_routed={routed}", flush=True)
         if routed is not None:
             action = routed.get("action")
             spoken = str(routed.get("spoken_reply") or "").strip()
+
+            if action == "safety.check_message" and self._mother_id and self.backend.enabled:
+                analyzed = await self.backend.analyze_safety_message(self._mother_id, message.text)
+                if analyzed and analyzed.get("analysis"):
+                    analysis = analyzed["analysis"]
+                    incident = analyzed.get("incident")
+                    if incident:
+                        self._active_incident = incident
+                    # Streaming chunks: deliver urgent warning FIRST before explanation & follow-up
+                    if analysis.get("urgent_warning"):
+                        yield SpeechChunk(analysis["urgent_warning"])
+                    if analysis.get("reasons"):
+                        yield SpeechChunk(analysis["reasons"][0])
+                    yield SpeechChunk(analysis.get("recommended_action", "Please stay cautious, Maa."))
+                    next_q = self._next_unanswered_question()
+                    if next_q:
+                        yield SpeechChunk(next_q["question"])
+                    yield SpeechEnd()
+                    return
+
+            if action == "safety.followup_answer" and self._active_incident:
+                next_q = self._next_unanswered_question()
+                if next_q:
+                    updated = await self.backend.answer_safety_followup(
+                        str(self._active_incident["id"]),
+                        str(next_q["id"]),
+                        message.text,
+                    )
+                    if updated:
+                        self._active_incident = updated
+                        nxt = self._next_unanswered_question()
+                        if updated.get("severity") == "critical" and any(
+                            w in message.text.lower() for w in ("downloaded", "installed", "opened", "shared", "clicked")
+                        ):
+                            yield SpeechChunk("Thank you for telling me honestly, Maa. Please do not open it further or enter any PIN or OTP.")
+                        if nxt:
+                            yield SpeechChunk(nxt["question"])
+                        else:
+                            yield SpeechChunk(updated.get("recommended_action") or "Please stay safe and check with your family before taking any action.")
+                        yield SpeechEnd()
+                        return
+
+            if action == "safety.acknowledge_warning" and self._active_incident:
+                await self.backend.acknowledge_safety_warning(str(self._active_incident["id"]))
+                self._active_incident = None
+                yield SpeechChunk(spoken or "Thank you Maa. I am glad you stayed safe. I have updated the warning status.")
+                yield SpeechEnd()
+                return
 
             if action == "travel.cancel_booking":
                 if self._active_travel:
@@ -900,7 +1060,7 @@ class SakhieBrain(Brain):
 async def main():
     await serve(
         SakhieBrain,
-        version="0.7.0",
+        version="0.8.0",
         cortex_url=os.environ["VOQALIZE_CORTEX_URL"],
         api_key=os.environ["VOQALIZE_AGENT_SECRET"],
     )

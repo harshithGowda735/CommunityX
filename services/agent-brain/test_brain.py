@@ -67,10 +67,15 @@ def test_gate4a_system_prompt_includes_context_and_safety():
         active_reminder="none",
         pending_memory="none",
         pending_travel_state="IDLE",
+        active_safety_incident="none",
     )
     assert "com.google.android.youtube" in rendered
     assert "floating_bubble" in rendered
     assert "app.open" in rendered
+    assert "phonepe" in rendered
+    assert "google pay" in rendered
+    assert "safety.check_message" in rendered
+    assert "safety.followup_answer" in rendered
     assert "media.volume_set" in rendered
     assert "android.navigation_back" in rendered
     assert "Never propose payments" in rendered
@@ -79,6 +84,14 @@ def test_gate4a_system_prompt_includes_context_and_safety():
     assert "travel.confirm_booking" in rendered
     assert "travel.cancel_booking" in rendered
     assert "travel.report_outcome" in rendered
+
+
+def test_brain_gate4b_lifecycle_hooks_exist():
+    b = SakhieBrain()
+    assert callable(getattr(b, "on_user_idle", None))
+    assert callable(getattr(b, "on_session_end", None))
+    assert callable(getattr(b, "on_finalize", None))
+    assert callable(getattr(b, "on_error", None))
 
 
 def test_manual_uber_fare_extraction_and_outcome():

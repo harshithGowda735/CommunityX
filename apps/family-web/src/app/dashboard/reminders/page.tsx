@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { useFamily } from "@/components/FamilyProvider";
+import { EscalationPolicyCard } from "@/components/EscalationPolicyCard";
 import { reminderTone, StatusBadge } from "@/components/StatusBadge";
 import { apiFetch, formatInTimezone, Reminder } from "@/lib/api";
 
@@ -417,6 +418,15 @@ export default function RemindersPage() {
             </div>
           )}
         </aside>
+        {token && activeMotherId && (
+          <EscalationPolicyCard
+            motherId={activeMotherId}
+            token={token}
+            timezone={activeMotherTimezone}
+            canEdit={isSon}
+            tick={lastEventTick}
+          />
+        )}
       </div>
     </div>
   );

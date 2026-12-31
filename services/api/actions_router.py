@@ -52,6 +52,15 @@ ALLOWED_APP_TARGETS = {
     "camera", "com.android.camera", "com.android.camera2",
     "settings", "com.android.settings",
     "clock", "alarm", "com.android.deskclock", "com.google.android.deskclock",
+    "phonepe", "com.phonepe.app",
+    "google pay", "gpay", "com.google.android.apps.nbu.paisa.user",
+}
+
+FINANCIAL_BLOCKED_PACKAGES = {
+    "com.phonepe.app",
+    "com.google.android.apps.nbu.paisa.user",
+    "net.one97.paytm",
+    "in.org.npci.upiapp",
 }
 
 CONSEQUENTIAL_ACTIONS = {"family.call_request"}
@@ -176,11 +185,23 @@ def propose_action(
         elif direction not in ("up", "down"):
             raise HTTPException(status_code=400, detail="Provide 'level' (0-100) or 'direction' ('up'/'down').")
     elif payload.action_type == "android.scroll":
+        target_pkg = str(clean_args.get("foreground_app", "")).strip().lower()
+        if target_pkg in FINANCIAL_BLOCKED_PACKAGES:
+            raise HTTPException(
+                status_code=403,
+                detail="Automated scrolling inside financial or payment applications is strictly prohibited.",
+            )
         direction = str(clean_args.get("direction", "down")).lower()
         if direction not in ("up", "down"):
             raise HTTPException(status_code=400, detail="Scroll direction must be 'up' or 'down'.")
         clean_args["direction"] = direction
     elif payload.action_type == "accessibility.click":
+        target_pkg = str(clean_args.get("foreground_app", "")).strip().lower()
+        if target_pkg in FINANCIAL_BLOCKED_PACKAGES:
+            raise HTTPException(
+                status_code=403,
+                detail="Automated clicking inside financial or payment applications is strictly prohibited.",
+            )
         target_desc = str(clean_args.get("target_description", "")).strip()
         if not target_desc:
             raise HTTPException(status_code=400, detail="accessibility.click requires 'target_description'.")

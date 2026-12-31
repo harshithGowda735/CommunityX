@@ -17,6 +17,8 @@ object AppLaunchAction {
         "com.google.android.apps.youtube.music" to "YouTube Music",
         "com.android.settings" to "Settings",
         "com.google.android.deskclock" to "Clock",
+        "com.phonepe.app" to "PhonePe",
+        "com.google.android.apps.nbu.paisa.user" to "Google Pay",
     )
 
     fun open(context: Context, packageOrAlias: String): ActionResult {
@@ -78,6 +80,8 @@ object AppLaunchAction {
             "spotify" -> "com.spotify.music"
             "youtube music", "yt music" -> "com.google.android.apps.youtube.music"
             "clock", "alarm" -> "com.google.android.deskclock"
+            "phonepe", "phone pe" -> "com.phonepe.app"
+            "google pay", "gpay", "g pay" -> "com.google.android.apps.nbu.paisa.user"
             else -> null
         }
     }

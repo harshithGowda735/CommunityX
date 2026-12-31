@@ -366,6 +366,7 @@ class MainActivity : ComponentActivity() {
                 http.newCall(req).execute().use { res ->
                     if (!res.isSuccessful) return@use
                     val arr = JSONArray(res.body?.string().orEmpty())
+                    ReminderScheduler.syncFromBackendArray(this@MainActivity, arr)
                     val list = buildList {
                         for (i in 0 until arr.length()) {
                             val obj = arr.getJSONObject(i)

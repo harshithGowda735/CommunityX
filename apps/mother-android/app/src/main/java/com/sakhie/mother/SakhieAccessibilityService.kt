@@ -42,6 +42,7 @@ class SakhieAccessibilityService : AccessibilityService() {
     fun goBack(): Boolean = performGlobalAction(GLOBAL_ACTION_BACK)
 
     fun scroll(direction: String): Boolean {
+        if (isFinancialAppForeground()) return false
         val root = rootInActiveWindow ?: return false
         val action = if (direction == "up") {
             AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
@@ -52,9 +53,15 @@ class SakhieAccessibilityService : AccessibilityService() {
     }
 
     fun clickByDescription(target: String): Boolean {
+        if (isFinancialAppForeground()) return false
         val root = rootInActiveWindow ?: return false
         val lowered = target.lowercase()
         return findAndClick(root, lowered)
+    }
+
+    private fun isFinancialAppForeground(): Boolean {
+        val pkg = currentForegroundPackage?.lowercase() ?: return false
+        return pkg in FINANCIAL_BLOCKED_PACKAGES
     }
 
     private fun findAndScroll(node: AccessibilityNodeInfo?, action: Int): Boolean {
@@ -89,5 +96,12 @@ class SakhieAccessibilityService : AccessibilityService() {
         @Volatile
         var currentForegroundPackage: String? = null
             private set
+
+        val FINANCIAL_BLOCKED_PACKAGES = setOf(
+            "com.phonepe.app",
+            "com.google.android.apps.nbu.paisa.user",
+            "net.one97.paytm",
+            "in.org.npci.upiapp",
+        )
     }
 }
