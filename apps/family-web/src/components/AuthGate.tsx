@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useFamily } from "@/components/FamilyProvider";
 
 export function AuthGate({ children }: { children: React.ReactNode }) {
-  const { user, loading, login, register } = useFamily();
+  const { user, loading, login, demoLogin, register } = useFamily();
   const [mode, setMode] = useState<"login" | "register">("login");
   const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState("");
@@ -44,6 +44,18 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Authentication failed");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleDemoLogin() {
+    setSubmitting(true);
+    setError(null);
+    try {
+      await demoLogin();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Demo login unavailable");
     } finally {
       setSubmitting(false);
     }
@@ -147,6 +159,22 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
             ? "Sign in"
             : "Create account"}
         </button>
+
+        {mode === "login" && (
+          <div className="pt-2">
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={handleDemoLogin}
+              className="w-full rounded-full border border-[#D9A441] bg-[#FDF8EC] px-6 py-3 text-sm font-semibold text-[#6B4E16] transition hover:bg-[#F9EEDB] disabled:opacity-60"
+            >
+              Try live demo (Judge view)
+            </button>
+            <p className="mt-1.5 text-center text-[11px] text-[#687267]">
+              Opens the live family dashboard with real device activity.
+            </p>
+          </div>
+        )}
       </form>
 
       <div className="mt-5 text-center text-sm text-[#657067]">

@@ -421,6 +421,36 @@ class ReminderBackendClient:
         except Exception:
             return False
 
+    async def record_conversation_turn(
+        self,
+        speaker: str,
+        text: str,
+        *,
+        voice_session_id: str | None = None,
+        language: str = "en-IN",
+    ) -> str | None:
+        if not self.enabled or not text.strip():
+            return voice_session_id
+        payload: dict[str, Any] = {
+            "speaker": speaker,
+            "text": text.strip()[:2000],
+            "language": language,
+        }
+        if voice_session_id:
+            payload["voice_session_id"] = voice_session_id
+        try:
+            async with httpx.AsyncClient(timeout=5) as client:
+                r = await client.post(
+                    f"{self.base_url}/api/v1/conversations/turns",
+                    json=payload,
+                    headers=self._headers(),
+                )
+                if r.status_code == 201:
+                    return str(r.json().get("voice_session_id") or voice_session_id or "") or None
+        except Exception as exc:
+            print(f"[brain] record_turn failed: {type(exc).__name__}", flush=True)
+        return voice_session_id
+
     async def propose_action(
         self,
         mother_id: str,
@@ -462,6 +492,17 @@ class SakhieBrain(Brain):
         self._state_store = SessionStateStore()
         self._session_id: str | None = None
         self._session_ended: bool = False
+        self._current_tts_lang: str = "en-IN"
+        self._backend_voice_session_id: str | None = None
+
+    @staticmethod
+    def _detect_script_language(text: str) -> str:
+        for ch in text:
+            if "\u0c80" <= ch <= "\u0cff":
+                return "kn-IN"
+            if "\u0900" <= ch <= "\u097f":
+                return "hi-IN"
+        return "en-IN"
 
     def _export_state(self) -> dict[str, Any]:
         return {
@@ -505,9 +546,19 @@ class SakhieBrain(Brain):
         can_redial = bool(getattr(session, "can_redial", False))
         enable_redial = bool(redial_requested and can_redial and self._state_store.is_shared_persistent)
 
+        init = getattr(session, "init", None) or {}
+        if isinstance(init, dict):
+            pref_lang = str(init.get("preferred_language") or "").strip()
+            if pref_lang in ("en-IN", "kn-IN", "hi-IN"):
+                self._current_tts_lang = pref_lang
+        stt_langs = (
+            ["kn", "en-IN"] if self._current_tts_lang == "kn-IN"
+            else ["hi", "en-IN"] if self._current_tts_lang == "hi-IN"
+            else ["en-IN", "kn", "hi"]
+        )
         cfg = Config(
-            stt=SttConfig(model="audira-multi", languages=["en-IN", "kn", "hi"], patience=7),
-            tts=TtsConfig(language="en-IN", voice="aurivox-1/rohan"),
+            stt=SttConfig(model="audira-multi", languages=stt_langs, patience=7),
+            tts=TtsConfig(language=self._current_tts_lang, voice="aurivox-1/rohan"),
             ack=AckConfig(enabled=True),
             idle=IdleConfig(timeout_ms=45000),
             redial=RedialConfig(enabled=True) if enable_redial else None,
@@ -596,6 +647,14 @@ class SakhieBrain(Brain):
             title = self._active_reminder.get("title", "your reminder")
             desc = self._active_reminder.get("description") or ""
             detail = f" {desc}" if desc else ""
+            if self._current_tts_lang == "kn-IN":
+                if caller:
+                    return f"ನಮಸ್ಕಾರ ಅಮ್ಮ... ಇದು {caller} ಪರವಾಗಿ ನೆನಪಿಸುವುದು: {title}.{detail} ನೀವು ಮಾಡಿದ್ದರೆ ದಯವಿಟ್ಟು ತಿಳಿಸಿ."
+                return f"ನಮಸ್ಕಾರ ಅಮ್ಮ... ನಿಮಗೊಂದು ನೆನಪಿಸುವಿಕೆ ಇದೆ: {title}.{detail} ನೀವು ಮಾಡಿದ್ದರೆ ದಯವಿಟ್ಟು ತಿಳಿಸಿ."
+            if self._current_tts_lang == "hi-IN":
+                if caller:
+                    return f"नमस्ते माँ... यह {caller} की तरफ से याद दिलाना है: {title}.{detail} हो जाए तो कृपया बता दीजिए।"
+                return f"नमस्ते माँ... आपके लिए एक याद दिलाना है: {title}.{detail} हो जाए तो कृपया बता दीजिए।"
             if caller:
                 return (
                     f"Namaskara Amma... This is {caller} calling to remind you: {title}.{detail} "
@@ -606,24 +665,57 @@ class SakhieBrain(Brain):
                 "Please let me know when you have completed it, or ask me to repeat it."
             )
         if caller:
+            if self._current_tts_lang == "kn-IN":
+                return f"ನಮಸ್ಕಾರ ಅಮ್ಮ... ನಾನು {caller} ಪರವಾಗಿ ಇಲ್ಲಿದ್ದೇನೆ. ಇಂದು ಹೇಗಿದ್ದೀರಾ?"
+            if self._current_tts_lang == "hi-IN":
+                return f"नमस्ते माँ... मैं {caller} की तरफ से यहाँ हूँ। आज आप कैसी हैं?"
             return f"Namaskara Amma... I am here with you for {caller}. How are you doing today?"
+        if self._current_tts_lang == "kn-IN":
+            return "ನಮಸ್ಕಾರ ಅಮ್ಮ... ಇಂದು ಹೇಗಿದ್ದೀರಾ?"
+        if self._current_tts_lang == "hi-IN":
+            return "नमस्ते माँ... आज आप कैसी हैं?"
         return "Namaskara Amma... How are you doing today?"
 
     async def on_user_message(self, session, message):
         yield SpeechStart()
+        assistant_chunks: list[str] = []
+        user_text = (message.text or "").strip()
+        lang = self._detect_script_language(user_text)
         try:
             async for chunk in self._handle_user_turn(session, message):
+                if isinstance(chunk, SpeechChunk):
+                    assistant_chunks.append(chunk.text)
                 yield chunk
         except Exception as exc:
             print(f"[brain] turn_error session_id={self._session_id}: {type(exc).__name__}: {exc}", flush=True)
-            yield SpeechChunk("Sorry Maa, I had a small trouble just now. Please tell me again.")
+            fallback = "Sorry Maa, I had a small trouble just now. Please tell me again."
+            assistant_chunks.append(fallback)
+            yield SpeechChunk(fallback)
         finally:
+            if self._mother_id and self.backend.enabled and user_text:
+                self._backend_voice_session_id = await self.backend.record_conversation_turn(
+                    "mother",
+                    user_text,
+                    voice_session_id=self._backend_voice_session_id,
+                    language=lang,
+                )
+                reply_text = " ".join(c for c in assistant_chunks if c).strip()
+                if reply_text:
+                    self._backend_voice_session_id = await self.backend.record_conversation_turn(
+                        "sakhie",
+                        reply_text,
+                        voice_session_id=self._backend_voice_session_id,
+                        language=self._current_tts_lang,
+                    )
             if self._session_id:
                 await self._state_store.save(self._session_id, self._export_state())
             yield SpeechEnd()
 
     async def _handle_user_turn(self, session, message):
         who = self._caregiver_name or "your family"
+
+        # Keep TTS strictly in Maa's selected preferred language (en-IN / kn-IN / hi-IN)
+        print(f"[brain] tts_lang={self._current_tts_lang}", flush=True)
 
         # 0. Multilingual LLM Tool Router (Groq) when GROQ_API_KEY is configured
         self._idle_prompt_sent = False
@@ -642,6 +734,7 @@ class SakhieBrain(Brain):
             activation_source=self._activation_source,
             pending_travel_state=self._active_travel.get("state") if self._active_travel else "IDLE",
             active_safety_incident=inc_summary,
+            preferred_language=self._current_tts_lang,
         )
         print(f"[brain] groq_routed={routed}", flush=True)
         if routed is not None:

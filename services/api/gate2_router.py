@@ -211,6 +211,35 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
     return AuthResponse(access_token=token, expires_at=expires_at, user=_user_out(user))
 
 
+@router.post("/auth/demo-login", response_model=AuthResponse)
+def demo_login(db: Session = Depends(get_db)):
+    """Opt-in env-gated judge demo login (off by default unless enabled in server .env).
+
+    Never hardcodes passwords or emails in frontend code or git history.
+    """
+    import os
+
+    enabled = os.environ.get("SAKHIE_ENABLE_DEMO_LOGIN", "false").strip().lower() == "true"
+    demo_email = os.environ.get("SAKHIE_DEMO_USER_EMAIL", "").strip().lower()
+    if not enabled or not demo_email:
+        raise HTTPException(
+            status_code=403,
+            detail="Judge demo login is not enabled on this server.",
+        )
+    user = db.execute(select(User).where(User.email == demo_email)).scalar_one_or_none()
+    if user is None:
+        raise HTTPException(status_code=404, detail="Configured demo account was not found.")
+    record_audit(
+        db,
+        actor_id=user.id,
+        action="auth.demo_login",
+        resource_type="user",
+        resource_id=str(user.id),
+    )
+    token, expires_at = create_auth_session(db, user)
+    return AuthResponse(access_token=token, expires_at=expires_at, user=_user_out(user))
+
+
 @router.post("/auth/logout")
 def logout(
     raw_token: str = Depends(_extract_bearer_token),

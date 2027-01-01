@@ -26,6 +26,7 @@ type FamilyContextValue = {
   lastUpdated: string | null;
   refreshFamilies: () => Promise<void>;
   login: (email: string, password: string) => Promise<void>;
+  demoLogin: () => Promise<void>;
   register: (payload: {
     display_name: string;
     email: string;
@@ -110,6 +111,15 @@ export function FamilyProvider({ children }: { children: React.ReactNode }) {
     },
     [loadSession]
   );
+
+  const demoLogin = useCallback(async () => {
+    const res = await apiFetch<{ access_token: string }>("/api/v1/auth/demo-login", {
+      method: "POST",
+    });
+    window.localStorage.setItem(TOKEN_KEY, res.access_token);
+    setToken(res.access_token);
+    await loadSession(res.access_token);
+  }, [loadSession]);
 
   const register = useCallback(
     async (payload: {
@@ -248,6 +258,7 @@ export function FamilyProvider({ children }: { children: React.ReactNode }) {
         lastUpdated,
         refreshFamilies,
         login,
+        demoLogin,
         register,
         updateProfile,
         logout,

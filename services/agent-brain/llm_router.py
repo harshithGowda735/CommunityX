@@ -36,7 +36,7 @@ Respond ONLY with a valid JSON object matching this schema:
   "category": string or null (for music: devotional/music; for memory: preference/daily_routine/family_relationship/important_date/personal_context),
   "content": string or null (clean factual memory statement if action is memory.candidate),
   "needs_clarification": boolean,
-  "spoken_reply": string (short, warm, natural 1-2 sentence reply in the EXACT language the user spoke — if the transcript is in English, reply in English; if Kannada, reply in Kannada; if Hindi, reply in Hindi)
+  "spoken_reply": string (STRICT LANGUAGE RULE: Preferred language is {preferred_language}. You MUST write spoken_reply ONLY in that language: if kn-IN -> Kannada script (ಕನ್ನಡ) ONLY; if hi-IN -> Hindi/Devanagari script (हिंदी) ONLY; if en-IN -> English ONLY. Short, warm, natural 1-2 sentences.)
 }}
 
 Manual Uber fare handoff rules (English, Kannada, Hindi, Kanglish, Hinglish):
@@ -74,6 +74,7 @@ async def route_with_groq(
     activation_source: str | None = None,
     pending_travel_state: str | None = None,
     active_safety_incident: str | None = None,
+    preferred_language: str = "en-IN",
     api_key: str | None = None,
     model: str | None = None,
 ) -> dict[str, Any] | None:
@@ -89,6 +90,7 @@ async def route_with_groq(
         pending_memory=pending_memory_content or "none",
         pending_travel_state=pending_travel_state or "IDLE",
         active_safety_incident=active_safety_incident or "none",
+        preferred_language=preferred_language,
     )
     try:
         async with httpx.AsyncClient(timeout=8) as client:

@@ -79,7 +79,7 @@ object PlaybackExecutor {
         }
     }
 
-    private fun bringAppToFront(context: Context) {
+    private fun bringAppToFront(context: Context, stoppedPlayback: Boolean = false) {
         try {
             val intent = Intent(context, MainActivity::class.java).apply {
                 addFlags(
@@ -87,6 +87,9 @@ object PlaybackExecutor {
                         Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
                         Intent.FLAG_ACTIVITY_SINGLE_TOP
                 )
+                if (stoppedPlayback) {
+                    putExtra("stopped_playback", true)
+                }
             }
             context.startActivity(intent)
         } catch (_: Exception) {
@@ -183,12 +186,26 @@ object PlaybackExecutor {
         dispatchMediaKey(context, KeyEvent.KEYCODE_MEDIA_PAUSE, "paused", currentLabel, "Paused playback")
 
     fun stop(context: Context, currentLabel: String): PlaybackState {
-        // Dispatch both pause and stop so YouTube reliably stops playback, hide bubble, and return to app
+        // Force foreground media apps like YouTube to yield audio focus first, then dispatch pause & stop
+        try {
+            val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            @Suppress("DEPRECATION")
+            val focusReq = audio.requestAudioFocus(
+                null,
+                AudioManager.STREAM_MUSIC,
+                AudioManager.AUDIOFOCUS_GAIN_TRANSIENT,
+            )
+            if (focusReq == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+                @Suppress("DEPRECATION")
+                audio.abandonAudioFocus(null)
+            }
+        } catch (_: Exception) {
+        }
         dispatchMediaKey(context, KeyEvent.KEYCODE_MEDIA_PAUSE, "stopped", currentLabel, "Stopped playback")
         val stopped = dispatchMediaKey(context, KeyEvent.KEYCODE_MEDIA_STOP, "stopped", currentLabel, "Stopped playback")
         clearPlayingNotification(context)
         FloatingBubbleService.hide(context)
-        bringAppToFront(context)
+        bringAppToFront(context, stoppedPlayback = true)
         return stopped
     }
 

@@ -101,6 +101,8 @@ class MainActivity : ComponentActivity() {
     private val http = OkHttpClient()
     private lateinit var voiceClient: VoqalizeClient
     private var statusTextState: MutableState<String>? = null
+    private var isConnectedState: MutableState<Boolean>? = null
+    private var isConnectingState: MutableState<Boolean>? = null
 
     private val prefs by lazy {
         getSharedPreferences("sakhie_pairing", Context.MODE_PRIVATE)
@@ -113,12 +115,15 @@ class MainActivity : ComponentActivity() {
         val motherId = mutableStateOf(prefs.getString("mother_id", null))
         val motherToken = mutableStateOf(prefs.getString("mother_token", null))
         val motherName = mutableStateOf(prefs.getString("mother_name", "Amma") ?: "Amma")
+        val selectedLanguage = mutableStateOf(prefs.getString("preferred_language", "kn-IN") ?: "kn-IN")
         val statusText = mutableStateOf(
             caregiverName.value?.let { "Ready to talk with $it" } ?: "Tap below to scan your family QR code"
         )
         statusTextState = statusText
         val isConnected = mutableStateOf(false)
         val isConnecting = mutableStateOf(false)
+        isConnectedState = isConnected
+        isConnectingState = isConnecting
         val reminders = mutableStateOf<List<MotherReminder>>(emptyList())
         val memories = mutableStateOf<List<MotherMemory>>(emptyList())
         val memorySharing = mutableStateOf(false)
@@ -130,7 +135,7 @@ class MainActivity : ComponentActivity() {
             ActivityResultContracts.RequestPermission()
         ) { granted ->
             if (granted) {
-                startVoice(statusText, isConnected, isConnecting, voiceClient, motherId.value, caregiverName.value)
+                startVoice(statusText, isConnected, isConnecting, voiceClient, motherId.value, caregiverName.value, selectedLanguage.value)
             } else {
                 statusText.value = "Microphone permission is needed to talk."
             }
@@ -183,9 +188,15 @@ class MainActivity : ComponentActivity() {
                             isConnected = isConnected.value,
                             isConnecting = isConnecting.value,
                             nextReminder = reminders.value.firstOrNull { it.status == "scheduled" || it.status == "delivered" },
+                            selectedLanguage = selectedLanguage.value,
+                            onSelectLanguage = { lang ->
+                                selectedLanguage.value = lang
+                                prefs.edit().putString("preferred_language", lang).apply()
+                            },
                             playbackState = playbackState.value,
                             onStopPlayback = {
                                 playbackState.value = PlaybackExecutor.stop(this@MainActivity, playbackState.value.label)
+                                resetStaleVoiceSession("Music stopped. Tap to talk again.")
                             },
                             onTalkClick = { micPermission.launch(Manifest.permission.RECORD_AUDIO) },
                             onEndClick = { endVoice(statusText, isConnected, voiceClient, caregiverName.value) },
@@ -257,8 +268,36 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra("stopped_playback", false)) {
+            intent.removeExtra("stopped_playback")
+            resetStaleVoiceSession("Music stopped. Tap to talk again.")
+        }
+    }
+
+    private fun resetStaleVoiceSession(message: String) {
+        lifecycleScope.launch(Dispatchers.Main) {
+            try {
+                if (::voiceClient.isInitialized) {
+                    voiceClient.disconnect()
+                }
+            } catch (_: Exception) {
+            }
+            isConnectingState?.value = false
+            isConnectedState?.value = false
+            statusTextState?.value = message
+        }
+    }
+
     override fun onResume() {
         super.onResume()
+        if (intent?.getBooleanExtra("stopped_playback", false) == true) {
+            intent.removeExtra("stopped_playback")
+            resetStaleVoiceSession("Music stopped. Tap to talk again.")
+            return
+        }
         // Detect return from Uber once without auto-activating the microphone
         if (prefs.getBoolean("travel_handoff_pending", false)) {
             prefs.edit().putBoolean("travel_handoff_pending", false).apply()
@@ -625,6 +664,7 @@ class MainActivity : ComponentActivity() {
         voiceClient: VoqalizeClient,
         motherId: String?,
         caregiverName: String?,
+        preferredLanguage: String,
     ) {
         lifecycleScope.launch(Dispatchers.IO) {
             // Clear the Uber return banner once Maa explicitly starts a voice call
@@ -634,7 +674,9 @@ class MainActivity : ComponentActivity() {
                 status.value = "Connecting..."
             }
             try {
-                val initObj = JSONObject().put("user_id", motherId ?: "mother-1")
+                val initObj = JSONObject()
+                    .put("user_id", motherId ?: "mother-1")
+                    .put("preferred_language", preferredLanguage)
                 if (!motherId.isNullOrBlank()) initObj.put("mother_id", motherId)
                 if (!caregiverName.isNullOrBlank()) initObj.put("caregiver_name", caregiverName)
                 SakhieAccessibilityService.currentForegroundPackage?.let {
@@ -721,6 +763,8 @@ private fun HomeScreen(
     isConnected: Boolean,
     isConnecting: Boolean,
     nextReminder: MotherReminder?,
+    selectedLanguage: String,
+    onSelectLanguage: (String) -> Unit,
     playbackState: PlaybackState,
     onStopPlayback: () -> Unit,
     onTalkClick: () -> Unit,
@@ -748,6 +792,26 @@ private fun HomeScreen(
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(greeting, style = MaterialTheme.typography.headlineLarge)
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("kn-IN" to "ಕನ್ನಡ", "hi-IN" to "हिंदी", "en-IN" to "English").forEach { (code, label) ->
+                    val active = selectedLanguage == code
+                    Surface(
+                        onClick = { onSelectLanguage(code) },
+                        shape = RoundedCornerShape(999.dp),
+                        color = if (active) SakhiePalette.Botanical else SakhiePalette.SurfaceWarm,
+                        border = BorderStroke(1.dp, if (active) SakhiePalette.Botanical else SakhiePalette.BorderWarm),
+                    ) {
+                        Text(
+                            text = label,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                            color = if (active) Color.White else SakhiePalette.Ink,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+            }
         }
 
         Column(horizontalAlignment = Alignment.CenterHorizontally) {

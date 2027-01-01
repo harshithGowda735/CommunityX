@@ -103,6 +103,9 @@ async def start_voice(request: Request):
     default_mother_id = os.environ.get("SAKHIE_DEFAULT_MOTHER_ID")
     if default_mother_id and not init.get("mother_id"):
         init["mother_id"] = default_mother_id
+    pref_lang = str(init.get("preferred_language") or "en-IN").strip()
+    if pref_lang not in ("en-IN", "kn-IN", "hi-IN"):
+        pref_lang = "en-IN"
     async with httpx.AsyncClient(timeout=15) as client:
         response = await client.post(
             "https://signal.voqalize.com/api/v1/sessions.connect",
@@ -116,10 +119,10 @@ async def start_voice(request: Request):
                 "config": {
                     "tts": {
                         "voice": "aurivox-1/rohan",
-                        "language": "en-IN",
+                        "language": pref_lang,
                     },
                     "stt": {
-                        "languageTag": "en-IN",
+                        "languageTag": pref_lang,
                         "patience": 7,
                     },
                 },

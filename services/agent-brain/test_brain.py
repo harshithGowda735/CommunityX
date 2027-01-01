@@ -68,6 +68,7 @@ def test_gate4a_system_prompt_includes_context_and_safety():
         pending_memory="none",
         pending_travel_state="IDLE",
         active_safety_incident="none",
+        preferred_language="en-IN",
     )
     assert "com.google.android.youtube" in rendered
     assert "floating_bubble" in rendered

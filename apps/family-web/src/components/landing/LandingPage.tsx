@@ -1,7 +1,8 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import Link from "next/link";
-import { motion, MotionConfig } from "motion/react";
+import { AnimatePresence, motion, MotionConfig, useScroll, useSpring } from "motion/react";
 import {
   ArrowRight,
   Bell,
@@ -41,12 +42,56 @@ const everywhereLevels = [
   ["04", "Financial automation", "Deliberately prohibited — never enters PINs, OTPs, or sends money"],
 ] as const;
 
+const HERO_HEADLINES = [
+  {
+    whisper: "“Beta, yeh phone mujhse nahi chalta.”",
+    title: "So they call each other.",
+    sub: "Company for your elder, in a familiar voice, with consent.",
+  },
+  {
+    whisper: "“Every evening she sits by the window.”",
+    title: "She has stories. We help you listen.",
+    sub: "Sakhie is for the hours between those two-minute phone calls.",
+  },
+  {
+    whisper: "“She once taught me every word I know.”",
+    title: "The least I can do is help her be heard.",
+    sub: "A warm voice in her own language — so she is never left in silence.",
+  },
+  {
+    whisper: "“Khana khaya?” — two minutes, and it is over.",
+    title: "Give the next call a real story.",
+    sub: "So your next call starts with “Maa, tell me about the tulsi.”",
+  },
+] as const;
+
 export function LandingPage() {
+  const [heroIdx, setHeroIdx] = useState(0);
+  const { scrollYProgress } = useScroll();
+  const smoothProgress = useSpring(scrollYProgress, {
+    stiffness: 180,
+    damping: 28,
+    restDelta: 0.001,
+  });
+
+  useEffect(() => {
+    const id = setInterval(() => {
+      setHeroIdx((i) => (i + 1) % HERO_HEADLINES.length);
+    }, 5000);
+    return () => clearInterval(id);
+  }, []);
+
+  const hero = HERO_HEADLINES[heroIdx];
+
   return (
     <MotionConfig reducedMotion="user">
-      <div className="min-h-screen bg-[#F7F6F0] text-[#19231B]">
-        {/* Sticky Light Navigation */}
+      <div className="relative min-h-screen overflow-x-clip bg-[#F7F6F0] text-[#19231B]">
+        {/* Sticky Light Navigation + Scroll Progress */}
         <header className="sticky top-0 z-40 border-b border-[#E5E6DC]/80 bg-[#F7F6F0]/90 backdrop-blur-md">
+          <motion.div
+            style={{ scaleX: smoothProgress, transformOrigin: "0% 50%" }}
+            className="absolute inset-x-0 bottom-0 h-[2px] bg-gradient-to-r from-[#2F6B22] via-[#7AC142] to-[#D9A441]"
+          />
           <div className="mx-auto flex max-w-6xl items-center justify-between px-5 py-3.5">
             <Link href="/" className="flex items-center gap-2">
               <span className="grid size-8 place-items-center rounded-full bg-[#2F6B22] text-white">
@@ -81,7 +126,7 @@ export function LandingPage() {
 
         <main>
           {/* HERO */}
-          <section className="mx-auto grid max-w-6xl items-center gap-12 px-5 pb-20 pt-14 md:grid-cols-2 md:pb-28 md:pt-20">
+          <section className="mx-auto grid max-w-7xl items-center gap-10 px-5 pb-20 pt-14 lg:grid-cols-[0.85fr_1.15fr] lg:gap-12 md:pb-24 md:pt-16">
             <motion.div
               initial={{ opacity: 0, y: 18 }}
               animate={{ opacity: 1, y: 0 }}
@@ -92,15 +137,43 @@ export function LandingPage() {
                 Powered by Voqalize · Voice-first elder care
               </span>
 
-              <h1 className="mt-5 font-display text-5xl font-medium leading-[1.06] tracking-tight text-[#19231B] sm:text-6xl">
-                So they call each other.
-              </h1>
+              <div className="mt-5 min-h-[210px] sm:min-h-[235px]">
+                <AnimatePresence mode="wait">
+                  <motion.div
+                    key={heroIdx}
+                    initial={{ opacity: 0, y: 12 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -12 }}
+                    transition={{ duration: 0.45 }}
+                  >
+                    <p className="text-sm font-semibold text-[#B88324] sm:text-base">
+                      {hero.whisper}
+                    </p>
+                    <h1 className="mt-2 font-pixel text-4xl font-semibold leading-[1.08] tracking-tight text-[#19231B] sm:text-5xl">
+                      {hero.title}
+                    </h1>
+                    <p className="mt-4 text-lg font-medium text-[#2F6B22]">
+                      {hero.sub}
+                    </p>
+                  </motion.div>
+                </AnimatePresence>
+              </div>
 
-              <p className="mt-5 text-lg font-medium text-[#2F6B22]">
-                Company for your elder, in a familiar voice, with consent.
-              </p>
+              <div className="mt-2 flex items-center gap-1.5">
+                {HERO_HEADLINES.map((_, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    aria-label={`Show headline ${idx + 1}`}
+                    onClick={() => setHeroIdx(idx)}
+                    className={`h-1.5 rounded-full transition-all ${
+                      heroIdx === idx ? "w-7 bg-[#2F6B22]" : "w-2 bg-[#E5E6DC]"
+                    }`}
+                  />
+                ))}
+              </div>
 
-              <p className="mt-3 max-w-xl text-base leading-relaxed text-[#687267]">
+              <p className="mt-4 max-w-xl text-base leading-relaxed text-[#687267]">
                 Maa should not have to learn a complicated smartphone just to hear a bhajan,
                 check a reminder, stay safe from a suspicious message, or feel connected to her family.
               </p>
@@ -135,10 +208,34 @@ export function LandingPage() {
             </motion.div>
           </section>
 
+          {/* EMOTIONAL ANCHOR QUOTE */}
+          <section className="border-t border-[#E5E6DC] bg-[#FFFFFF] py-14">
+            <motion.div
+              initial={{ opacity: 0, y: 20, scale: 0.98 }}
+              whileInView={{ opacity: 1, y: 0, scale: 1 }}
+              viewport={{ once: true, amount: 0.4 }}
+              transition={{ duration: 0.55 }}
+              className="mx-auto max-w-4xl px-5 text-center"
+            >
+              <p className="font-display text-2xl font-medium leading-snug text-[#19231B] sm:text-3xl">
+                &ldquo;She taught me how to speak. The least I can do is make sure she is never left in silence.&rdquo;
+              </p>
+              <p className="mt-3 text-xs font-semibold uppercase tracking-[0.16em] text-[#2F6B22]">
+                Sakhie is for the hours between those two minutes.
+              </p>
+            </motion.div>
+          </section>
+
           {/* THE PROBLEM */}
           <section className="border-y border-[#E5E6DC] bg-[#F0EFE6] py-20 md:py-24">
             <div className="mx-auto max-w-6xl px-5">
-              <div className="max-w-2xl">
+              <motion.div
+                initial={{ opacity: 0, y: 18 }}
+                whileInView={{ opacity: 1, y: 0 }}
+                viewport={{ once: true, amount: 0.3 }}
+                transition={{ duration: 0.5 }}
+                className="max-w-2xl"
+              >
                 <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#D9A441]">
                   The problem
                 </p>
@@ -150,10 +247,17 @@ export function LandingPage() {
                   significant loneliness among older adults. These figures describe published population
                   research — not Sakhie users.
                 </p>
-              </div>
+              </motion.div>
 
               <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                <article className="rounded-2xl border border-[#E5E6DC] bg-white p-6">
+                <motion.article
+                  initial={{ opacity: 0, y: 20 }}
+                  whileInView={{ opacity: 1, y: 0 }}
+                  viewport={{ once: true, amount: 0.25 }}
+                  transition={{ duration: 0.45, delay: 0 }}
+                  whileHover={{ y: -4 }}
+                  className="rounded-2xl border border-[#E5E6DC] bg-white p-6 shadow-sm transition hover:border-[#7AC142]"
+                >
                   <p className="font-display text-4xl font-semibold text-[#2F6B22]">
                     <CountUp target={149} suffix="M" />
                   </p>
@@ -166,9 +270,16 @@ export function LandingPage() {
                   >
                     UNFPA India 2023 <ExternalLink size={11} />
                   </a>
-                </article>
+                </motion.article>
 
-                <article className="rounded-2xl border border-[#E5E6DC] bg-white p-6">
+                <motion.article
+                  initial={{ opacity: 0, y: 20 }}
+                  whileInView={{ opacity: 1, y: 0 }}
+                  viewport={{ once: true, amount: 0.25 }}
+                  transition={{ duration: 0.45, delay: 0.08 }}
+                  whileHover={{ y: -4 }}
+                  className="rounded-2xl border border-[#E5E6DC] bg-white p-6 shadow-sm transition hover:border-[#7AC142]"
+                >
                   <p className="font-display text-4xl font-semibold text-[#2F6B22]">
                     <CountUp target={347} suffix="M" />
                   </p>
@@ -181,9 +292,16 @@ export function LandingPage() {
                   >
                     UNFPA India 2023 <ExternalLink size={11} />
                   </a>
-                </article>
+                </motion.article>
 
-                <article className="rounded-2xl border border-[#E5E6DC] bg-white p-6">
+                <motion.article
+                  initial={{ opacity: 0, y: 20 }}
+                  whileInView={{ opacity: 1, y: 0 }}
+                  viewport={{ once: true, amount: 0.25 }}
+                  transition={{ duration: 0.45, delay: 0.16 }}
+                  whileHover={{ y: -4 }}
+                  className="rounded-2xl border border-[#E5E6DC] bg-white p-6 shadow-sm transition hover:border-[#D9A441]"
+                >
                   <p className="font-display text-4xl font-semibold text-[#D9A441]">
                     <CountUp target={20.5} decimals={1} suffix="%" />
                   </p>
@@ -198,9 +316,16 @@ export function LandingPage() {
                   >
                     PMC8511338 <ExternalLink size={11} />
                   </a>
-                </article>
+                </motion.article>
 
-                <article className="rounded-2xl border border-[#E5E6DC] bg-white p-6">
+                <motion.article
+                  initial={{ opacity: 0, y: 20 }}
+                  whileInView={{ opacity: 1, y: 0 }}
+                  viewport={{ once: true, amount: 0.25 }}
+                  transition={{ duration: 0.45, delay: 0.24 }}
+                  whileHover={{ y: -4 }}
+                  className="rounded-2xl border border-[#E5E6DC] bg-white p-6 shadow-sm transition hover:border-[#D9A441]"
+                >
                   <p className="font-display text-4xl font-semibold text-[#D9A441]">
                     <CountUp target={13.3} decimals={1} suffix="%" />
                   </p>
@@ -215,7 +340,7 @@ export function LandingPage() {
                   >
                     PMC8511338 <ExternalLink size={11} />
                   </a>
-                </article>
+                </motion.article>
               </div>
             </div>
           </section>
@@ -446,7 +571,13 @@ export function LandingPage() {
 
           {/* FINAL CTA */}
           <section className="mx-auto max-w-6xl px-5 pb-24">
-            <div className="rounded-[28px] border border-[#E5E6DC] bg-[#EAF2E4] px-6 py-16 text-center md:px-12">
+            <motion.div
+              initial={{ opacity: 0, y: 24, scale: 0.98 }}
+              whileInView={{ opacity: 1, y: 0, scale: 1 }}
+              viewport={{ once: true, amount: 0.3 }}
+              transition={{ duration: 0.55 }}
+              className="rounded-[28px] border border-[#E5E6DC] bg-gradient-to-br from-[#EAF2E4] via-[#F0EFE6] to-[#FDF8EC] px-6 py-16 text-center shadow-[0_18px_50px_rgba(25,35,27,0.06)] md:px-12"
+            >
               <HeartHandshake size={32} className="mx-auto text-[#2F6B22]" />
               <h2 className="mt-4 font-display text-4xl font-medium tracking-tight text-[#19231B] md:text-5xl">
                 Make the next call a little more meaningful.
@@ -463,7 +594,7 @@ export function LandingPage() {
                   <ArrowRight size={16} />
                 </Link>
               </div>
-            </div>
+            </motion.div>
           </section>
         </main>
 
