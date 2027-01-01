@@ -26,3 +26,39 @@ services:
         sync: false
       - key: SAKHIE_ENABLE_REDIAL
         value: "false"
+
+  - type: web
+    name: sakhie-api
+    runtime: docker
+    plan: free
+    region: singapore
+    branch: main
+    rootDir: services/api
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: PORT
+        value: "8000"
+      - key: DATABASE_URL
+        sync: false
+      - key: REDIS_URL
+        sync: false
+      - key: VOQALIZE_AGENT_ID
+        sync: false
+      - key: VOQALIZE_SECRET_KEY
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GROQ_MODEL
+        value: openai/gpt-oss-20b
+      - key: ALLOWED_ORIGINS
+        sync: false
+      - key: SAKHIE_DEFAULT_MOTHER_ID
+        sync: false
+      - key: SAKHIE_ENABLE_DEMO_LOGIN
+        value: "false"
+      - key: SAKHIE_DEMO_USER_EMAIL
+        sync: false
+      - key: SAKHIE_TELEPHONY_PROVIDER
+        value: disabled

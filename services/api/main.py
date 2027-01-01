@@ -18,7 +18,11 @@ from safety_router import router as safety_router
 from travel_router import router as travel_router
 
 
-load_dotenv(Path(__file__).resolve().parents[2] / ".env")
+_env_parents = Path(__file__).resolve().parents
+if len(_env_parents) > 2 and (_env_parents[2] / ".env").exists():
+    load_dotenv(_env_parents[2] / ".env")
+else:
+    load_dotenv()
 app = FastAPI(title="Sakhie Voice Backend")
 
 allowed_origins = [
