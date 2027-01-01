@@ -1,0 +1,28 @@
+services:
+  - type: web
+    name: sakhie-agent-brain
+    runtime: docker
+    plan: free
+    region: singapore
+    branch: main
+    rootDir: services/agent-brain
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health/ready
+    autoDeploy: true
+    envVars:
+      - key: PORT
+        value: "8080"
+      - key: VOQALIZE_AGENT_ID
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GROQ_MODEL
+        value: openai/gpt-oss-20b
+      - key: SAKHIE_API_BASE_URL
+        sync: false
+      - key: SAKHIE_BRAIN_TOKEN
+        sync: false
+      - key: REDIS_URL
+        sync: false
+      - key: SAKHIE_ENABLE_REDIAL
+        value: "false"

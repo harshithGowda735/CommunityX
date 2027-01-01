@@ -14,7 +14,11 @@ from voqalize.sdk import run_session
 from brain import SakhieBrain
 from session_store import SessionStateStore
 
-load_dotenv(Path(__file__).resolve().parents[2] / ".env")
+_env_parents = Path(__file__).resolve().parents
+if len(_env_parents) > 2 and (_env_parents[2] / ".env").exists():
+    load_dotenv(_env_parents[2] / ".env")
+else:
+    load_dotenv()
 
 app = FastAPI(title="Sakhie Voqalize Brain (Inbound Production Server)")
 store = SessionStateStore()

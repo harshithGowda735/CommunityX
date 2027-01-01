@@ -62,6 +62,12 @@
 - `SAKHIE_ENABLE_REDIAL=false` by default until Railway Redis is attached.
 - **Blocker for live cloud deployment**: `railway` CLI is not installed/authenticated in this environment; awaiting user's Railway GitHub deploy + secrets + external 2-minute iQOO test.
 
+## Render Deployment Readiness (`2027-01-01`)
+- Fixed Docker startup crash (`IndexError` on `Path(__file__).resolve().parents[2]` inside `/app`) in `services/agent-brain/server.py` and `run_brain.py`.
+- Added root `render.yaml` Blueprint (`docker`, `plan: free`, `rootDir: services/agent-brain`, `healthCheckPath: /health/ready`, `sync: false` for all secrets).
+- Added `services/agent-brain/.dockerignore` and [docs/render-deployment.md](render-deployment.md).
+- Docker image build and pytest verified below; external deployment on Render awaits user connecting GitHub repo and supplying secrets.
+
 ## Documentation
 - [docs/gate4a-sakhie-everywhere.md](gate4a-sakhie-everywhere.md)
 - [docs/actions.md](actions.md)
