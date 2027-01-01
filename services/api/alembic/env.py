@@ -10,6 +10,7 @@ API_ROOT = str(Path(__file__).resolve().parents[1])
 if API_ROOT not in sys.path:
     sys.path.insert(0, API_ROOT)
 
+from db import normalize_database_url
 from models import Base
 
 config = context.config
@@ -18,7 +19,7 @@ if config.config_file_name is not None:
 
 database_url = os.environ.get("DATABASE_URL")
 if database_url:
-    config.set_main_option("sqlalchemy.url", database_url)
+    config.set_main_option("sqlalchemy.url", normalize_database_url(database_url).replace("%", "%%"))
 
 target_metadata = Base.metadata
 
