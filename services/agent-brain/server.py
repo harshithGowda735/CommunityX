@@ -1,4 +1,7 @@
+import asyncio
+import json
 import os
+import time
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +18,15 @@ load_dotenv(Path(__file__).resolve().parents[2] / ".env")
 
 app = FastAPI(title="Sakhie Voqalize Brain (Inbound Production Server)")
 store = SessionStateStore()
+
+_active_sessions: set[str] = set()
+_sessions_lock = asyncio.Lock()
+
+
+def _log_event(event: str, **fields: Any) -> None:
+    """Emit structured non-secret JSON operational logs."""
+    payload = {"ts": round(time.time(), 3), "service": "sakhie-agent-brain", "event": event, **fields}
+    print(json.dumps(payload, ensure_ascii=False), flush=True)
 
 
 class FastAPIWebSocketChannel:
@@ -40,6 +52,16 @@ def _provider_flags() -> dict[str, Any]:
         "redis_configured": store.is_shared_persistent,
         "redial_enabled": bool(redial_requested and store.is_shared_persistent),
         "inbound_unverified_allowed": False,
+    }
+
+
+@app.get("/health")
+async def health():
+    """Compact health alias with non-secret active session count."""
+    return {
+        "status": "ok",
+        "service": "sakhie-agent-brain",
+        "active_sessions": len(_active_sessions),
     }
 
 
@@ -69,6 +91,7 @@ async def health_ready():
         "missing_required_config": missing,
         "redis_healthy": redis_ok if store.is_shared_persistent else "not_configured",
         "redial_enabled": flags["redial_enabled"],
+        "active_sessions": len(_active_sessions),
     }
     return JSONResponse(status_code=200 if ready else 503, content=payload)
 
@@ -99,7 +122,7 @@ async def brain_inbound_ws(websocket: WebSocket):
     """Authenticated inbound Voqalize WebSocket route.
 
     Always verifies Voqalize session tokens (allow_unverified=False).
-    Expects ?session_id=<id> and Authorization: Bearer <token> (or ?token=<jwt>).
+    Prevents duplicate concurrent session processing for the same session_id.
     """
     session_id = websocket.query_params.get("session_id", "").strip()
     auth_header = websocket.headers.get("authorization", "").strip()
@@ -110,11 +133,21 @@ async def brain_inbound_ws(websocket: WebSocket):
         token = websocket.query_params.get("token", "").strip()
 
     if not session_id or not token:
+        _log_event("ws_auth_rejected", reason="missing_session_or_token")
         await websocket.close(code=1008, reason="Missing session_id or Voqalize session token")
         return
 
+    async with _sessions_lock:
+        if session_id in _active_sessions:
+            _log_event("ws_duplicate_rejected", session_id=session_id)
+            await websocket.close(code=1013, reason="Session already active")
+            return
+        _active_sessions.add(session_id)
+
     expected_agent = os.environ.get("VOQALIZE_AGENT_ID", "").strip() or None
+    started_at = time.monotonic()
     await websocket.accept()
+    _log_event("ws_connected", session_id=session_id)
     channel = FastAPIWebSocketChannel(websocket)
     try:
         await run_session(
@@ -125,11 +158,29 @@ async def brain_inbound_ws(websocket: WebSocket):
             expect_agent=expected_agent,
             allow_unverified=False,
         )
-    except WebSocketDisconnect:
-        print(f"[brain] inbound_ws disconnected session_id={session_id}", flush=True)
+        _log_event(
+            "ws_session_completed",
+            session_id=session_id,
+            duration_sec=round(time.monotonic() - started_at, 2),
+        )
+    except WebSocketDisconnect as exc:
+        _log_event(
+            "ws_disconnected",
+            session_id=session_id,
+            code=getattr(exc, "code", None),
+            duration_sec=round(time.monotonic() - started_at, 2),
+        )
     except Exception as exc:
-        print(f"[brain] inbound_ws error session_id={session_id}: {type(exc).__name__}", flush=True)
+        _log_event(
+            "ws_error",
+            session_id=session_id,
+            error_type=type(exc).__name__,
+            duration_sec=round(time.monotonic() - started_at, 2),
+        )
         try:
             await websocket.close(code=1011, reason="Internal brain error")
         except Exception:
             pass
+    finally:
+        async with _sessions_lock:
+            _active_sessions.discard(session_id)

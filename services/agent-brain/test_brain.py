@@ -209,14 +209,34 @@ def test_multiturn_continuous_conversation_stays_alive():
 
 
 def test_inbound_server_health_and_unauth_ws_rejected():
+    from unittest.mock import patch
     from fastapi.testclient import TestClient
     from starlette.websockets import WebSocketDisconnect
     from server import app
 
     client = TestClient(app)
+    root_health = client.get("/health")
+    assert root_health.status_code == 200
+    assert root_health.json()["status"] == "ok"
+    assert root_health.json()["active_sessions"] == 0
+
     live = client.get("/health/live")
     assert live.status_code == 200
     assert live.json()["status"] == "alive"
+
+    # Readiness returns 503 when required config is missing
+    with patch.dict("os.environ", {"VOQALIZE_AGENT_ID": "", "GROQ_API_KEY": ""}, clear=False):
+        not_ready = client.get("/health/ready")
+        assert not_ready.status_code == 503
+        assert "VOQALIZE_AGENT_ID" in not_ready.json()["missing_required_config"]
+        assert "GROQ_API_KEY" in not_ready.json()["missing_required_config"]
+
+    # Readiness returns 200 when required config is present (no secrets exposed)
+    with patch.dict("os.environ", {"VOQALIZE_AGENT_ID": "test-agent", "GROQ_API_KEY": "test-key"}, clear=False):
+        ready = client.get("/health/ready")
+        assert ready.status_code == 200
+        assert ready.json()["status"] == "ready"
+        assert "test-key" not in ready.text
 
     providers = client.get("/health/providers")
     assert providers.status_code == 200

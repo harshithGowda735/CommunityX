@@ -55,6 +55,13 @@
 - On iQOO/OriginOS, background battery management may suspend/kill Sakhie when YouTube plays loudly in the foreground (audio focus takeover); tapping the floating Sakhie bubble or **"Back to App"** notification stops YouTube and returns cleanly. Setting Sakhie Battery Usage to **Unrestricted** avoids background kills.
 - Optional `SakhieAccessibilityService` remains opt-in (disabled by default); `app.return_to_sakhie` works without it.
 
+## Gate 5 — Production Brain Deployment & Voice Reliability (Prepared & Automated-Tested; Railway Deploy & 2-Min External Call Pending)
+- See [docs/gate5-production-readiness.md](gate5-production-readiness.md) for Railway setup steps and external verification checklist.
+- Hardened `services/agent-brain/server.py` (`/brain` authenticated inbound WS with `allow_unverified=False`, duplicate-session `1013` guard, structured non-secret JSON logs, `/health`, `/health/live`, `/health/ready`, `/health/providers`).
+- `Dockerfile` uses `${PORT:-8080}`; `railway.json` configured with `/health/ready`.
+- `SAKHIE_ENABLE_REDIAL=false` by default until Railway Redis is attached.
+- **Blocker for live cloud deployment**: `railway` CLI is not installed/authenticated in this environment; awaiting user's Railway GitHub deploy + secrets + external 2-minute iQOO test.
+
 ## Documentation
 - [docs/gate4a-sakhie-everywhere.md](gate4a-sakhie-everywhere.md)
 - [docs/actions.md](actions.md)
