@@ -170,3 +170,62 @@ def test_brain_greeting():
             await driver.aclose()
 
     asyncio.run(run())
+
+
+def test_multiturn_continuous_conversation_stays_alive():
+    """Verify multiple back-and-forth turns complete without premature session close."""
+    async def run():
+        keypair = generate_keypair()
+        async with brain_server(SakhieBrain, public_keys=keypair.public_pem) as server:
+            token = mint_voqalize_token(
+                private_key_pem=keypair.private_pem,
+                session_id="test-multiturn-session",
+                agent_id="agent_test",
+            )
+            driver = VoqalizeDriver(
+                DirectConnection(server.url, "test-multiturn-session", token=token),
+                session_id="test-multiturn-session",
+                default_timeout=10.0,
+            )
+            await driver.open()
+            greet = await driver.start_session()
+            assert greet is not None and "Namaskara Amma" in greet.text
+
+            utterances = [
+                "Good evening, how are you?",
+                "Can you help me with something?",
+                "What do I usually drink after breakfast?",
+                "Please play a Hanuman bhajan",
+                "Stop the music",
+                "Thank you, I will talk to you soon",
+            ]
+            for text in utterances:
+                turn = await driver.user_says(text)
+                assert turn is not None and turn.text.strip() != "", f"Silent turn for: {text}"
+            await driver.aclose()
+
+    asyncio.run(run())
+
+
+def test_inbound_server_health_and_unauth_ws_rejected():
+    from fastapi.testclient import TestClient
+    from starlette.websockets import WebSocketDisconnect
+    from server import app
+
+    client = TestClient(app)
+    live = client.get("/health/live")
+    assert live.status_code == 200
+    assert live.json()["status"] == "alive"
+
+    providers = client.get("/health/providers")
+    assert providers.status_code == 200
+    assert providers.json()["flags"]["inbound_unverified_allowed"] is False
+
+    # Missing session_id or token must be rejected with close code 1008
+    rejected = False
+    try:
+        with client.websocket_connect("/brain") as ws:
+            ws.receive_text()
+    except WebSocketDisconnect as exc:
+        rejected = (exc.code == 1008)
+    assert rejected is True

@@ -110,11 +110,13 @@ async def route_with_groq(
                 },
             )
             if r.status_code != 200:
+                print(f"[groq] HTTP {r.status_code} for model={chosen_model}", flush=True)
                 return None
             raw = r.json()["choices"][0]["message"]["content"]
             parsed = json.loads(raw)
             if isinstance(parsed, dict) and isinstance(parsed.get("action"), str):
                 return parsed
-    except Exception:
+    except Exception as exc:
+        print(f"[groq] request error: {type(exc).__name__}", flush=True)
         return None
     return None

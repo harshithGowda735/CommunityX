@@ -30,12 +30,12 @@
 - **Stage 4 (Cross-App Safety)**: PhonePe & Google Pay added to `app.open` allowlist with hard financial-package accessibility denylist in both `services/api/actions_router.py` (`403`) and `SakhieAccessibilityService.kt`.
 - **Stage 5 (Reliable Reminders & Calling Foundation)**: `ReminderScheduler.kt` (`AlarmManager`), `ReminderAlarmReceiver.kt`, `ReminderActionReceiver.kt`, `ReminderBootReceiver.kt`; provider-independent `telephony.py` (`TelephonyProvider`, `SimulatedTelephonyProvider`) & `calling_router.py` (real PSTN disabled); updated `/dashboard/safety` and `/dashboard/reminders` (`EscalationPolicyCard`).
 
-## Automated Verification Results (`2026-12-31`, Gate 4B)
-- Database migration (`services/api` on live PostgreSQL `5433`): `alembic upgrade head` → **`0008_gate4b_safety_and_calling (head)`**.
+## Automated Verification Results (`2027-01-01`, Gate 4B Audit)
+- Database migration (`services/api` on live PostgreSQL `5433`): `alembic current` → **`0008_gate4b_safety_and_calling (head)`**.
 - FastAPI (`services/api`): `python -m pytest -v` → **16 passed, 0 failed**.
-- Agent Brain (`services/agent-brain`): `python -m pytest -v` → **8 passed, 0 failed**.
+- Agent Brain (`services/agent-brain`): `python -m pytest -v` → **10 passed, 0 failed** (includes `test_multiturn_continuous_conversation_stays_alive` & `test_inbound_server_health_and_unauth_ws_rejected`).
 - Next.js (`apps/family-web`): `npm run lint` → **0 errors, 0 warnings**; `npm run build` → **passed (15/15 static routes)**.
-- Android APK (`apps/mother-android`): `:app:assembleDebug` → **`BUILD SUCCESSFUL in 2m 2s`**.
+- Android APK (`apps/mother-android`): `:app:assembleDebug` → **`BUILD SUCCESSFUL in 1m 5s`**.
 - **Physical-device Gate 4B test**: Pending USB reconnect (`10BE7C2JB4000E3` not attached during Gate 4B build).
 
 ## Automated & Physical-Device Verification Results (`2026-12-31`, Gate 4A Baseline)

@@ -43,10 +43,17 @@ Son creates reminder
 | Deterministic scam engine & OTP redaction | Implemented & automated-tested | Hard floor independent of LLM; never claims APK binary was scanned |
 | Safety incident follow-up engine & SSE | Implemented & automated-tested | Reuses `SafetyAlert` (`0008_gate4b_safety_and_calling`) |
 | Voqalize `AckConfig`, `IdleConfig`, lifecycle hooks, streaming warnings | Implemented & automated-tested | Verified against installed `voqalize.sdk` signatures |
-| Opt-in `NotificationListenerService` | Implemented & APK-build verified | Requires user to enable *Sakhie Safety Listener* in Android Settings; NO `READ_SMS`/`RECEIVE_SMS` |
-| PhonePe / Google Pay safe launch & accessibility block | Implemented & automated-tested | Launching only; zero financial automation |
+| Opt-in `NotificationListenerService` | Implemented & APK-build verified | Requires user to enable *Sakhie Safety Listener* in Android Settings; NO `READ_SMS`/`RECEIVE_SMS`; includes 5-minute duplicate-notification dedupe (`isDuplicate`) |
+| PhonePe / Google Pay safe launch & accessibility block | Implemented & automated-tested | Launching only; zero financial automation; explicit `unsupported` messages in `AndroidActionGateway` and `403` in `actions_router.py` |
 | `AlarmManager` reliable reminders + reboot/timezone receiver | Implemented & APK-build verified | Delivery separated from acknowledgement; subject to Android permissions / force-stop / OEM battery optimization |
-| Calling-agent foundation (`TelephonyProvider` + `SimulatedTelephonyProvider`) | Implemented & automated-tested (simulation only) | Real PSTN calls disabled until approved Indian provider credentials, DLT/consent compliance & explicit mother opt-in are configured |
+| Calling-agent foundation (`TelephonyProvider` + `SimulatedTelephonyProvider`) | Implemented & automated-tested (simulation only) | Real PSTN calls disabled (`SAKHIE_TELEPHONY_PROVIDER=disabled`) until approved Indian provider credentials, DLT/consent compliance & explicit mother opt-in are configured |
+
+## Audit Verification Summary (`2027-01-01`)
+- **Database**: `alembic current` → `0008_gate4b_safety_and_calling (head)` on live PostgreSQL `127.0.0.1:5433`.
+- **FastAPI (`services/api`)**: **16 passed, 0 failed** (`pytest -v`, live PostgreSQL + Redis).
+- **Agent Brain (`services/agent-brain`)**: **10 passed, 0 failed** (`pytest -v`, includes 6-turn continuous session test + inbound `/brain` auth & health checks).
+- **Family Dashboard (`apps/family-web`)**: `npm run lint` → 0 errors; `npm run build` → 15/15 static routes.
+- **Physical Android Gate 4B test**: **Pending USB reconnect** (`10BE7C2JB4000E3` not attached).
 
 ## Notification Access & Reminder Permissions Setup
 - **Notification Access**: Android Settings → Apps → Special app access → Notification access → enable **Sakhie Safety Listener**.

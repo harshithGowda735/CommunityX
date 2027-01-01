@@ -38,7 +38,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
 
   if (loading || !user) {
     return (
-      <main className="flex min-h-screen items-center justify-center bg-[#f7f4eb] px-4 py-10">
+      <main className="flex min-h-screen items-center justify-center bg-[#F7F6F0] px-4 py-10">
         <div className="w-full max-w-lg">
           <AuthGate>{children}</AuthGate>
         </div>
@@ -48,9 +48,9 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
 
   const statusColor =
     liveStatus === "live"
-      ? "bg-[#2f7d4d]"
+      ? "bg-[#2F6B22]"
       : liveStatus === "polling"
-      ? "bg-[#c98b2c]"
+      ? "bg-[#D9A441]"
       : "bg-[#9ca3af]";
 
   const statusLabel =
@@ -63,10 +63,10 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
       : "Offline";
 
   return (
-    <main className="min-h-screen bg-[#f7f4eb]">
+    <main className="min-h-screen bg-[#F7F6F0] text-[#19231B]">
       <div className="mx-auto flex max-w-7xl flex-col gap-5 px-4 py-5 md:flex-row">
         {/* Mobile header */}
-        <div className="flex items-center justify-between rounded-2xl bg-[#315746] px-4 py-3 text-white md:hidden">
+        <div className="flex items-center justify-between rounded-2xl bg-[#2F6B22] px-4 py-3 text-white md:hidden">
           <div className="flex items-center gap-2.5">
             <div className="grid size-8 place-items-center rounded-full bg-[#e9bb73] text-[#315746]">
               <UserRound size={16} />
@@ -87,14 +87,16 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
         <aside
           className={`${
             mobileOpen ? "block" : "hidden"
-          } w-full shrink-0 rounded-3xl bg-[#315746] p-5 text-white md:sticky md:top-5 md:block md:w-64 md:self-start`}
+          } w-full shrink-0 rounded-3xl bg-[#2F6B22] p-5 text-white md:sticky md:top-5 md:block md:w-64 md:self-start`}
         >
           <div className="mb-7 hidden items-center gap-3 px-2 md:flex">
-            <div className="grid size-10 place-items-center rounded-full bg-[#e9bb73] text-[#315746]">
+            <div className="grid size-10 place-items-center rounded-full bg-[#D9A441] text-[#19231B]">
               <UserRound size={20} />
             </div>
             <div>
-              <p className="font-semibold">Sakhie Family</p>
+              <Link href="/" className="font-display text-lg font-semibold leading-tight hover:underline">
+                Sakhie Family
+              </Link>
               <p className="text-xs text-white/75">
                 {activeMotherName ? `Care for ${activeMotherName}` : "Connected care"}
               </p>

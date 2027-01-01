@@ -5,10 +5,11 @@ from typing import Any
 
 import httpx
 from voqalize.sdk import Brain, SpeechChunk, SpeechEnd, SpeechStart, serve
-from voqalize.sdk.wire import AckConfig, Config, IdleConfig, SttConfig, TtsConfig
+from voqalize.sdk.wire import AckConfig, Config, IdleConfig, RedialConfig, SttConfig, TtsConfig
 
 from intents import parse_everyday_intent
 from llm_router import route_with_groq
+from session_store import SessionStateStore
 
 SENSITIVE_KEYWORDS = ("otp", "password", "pin", "cvv", "bank account", "upi", "aadhaar", "pan card")
 
@@ -458,6 +459,33 @@ class SakhieBrain(Brain):
         self._active_travel: dict[str, Any] | None = None
         self._active_incident: dict[str, Any] | None = None
         self._idle_prompt_sent: bool = False
+        self._state_store = SessionStateStore()
+        self._session_id: str | None = None
+        self._session_ended: bool = False
+
+    def _export_state(self) -> dict[str, Any]:
+        return {
+            "mother_id": self._mother_id,
+            "caregiver_name": self._caregiver_name,
+            "foreground_app": self._foreground_app,
+            "activation_source": self._activation_source,
+            "active_reminder": self._active_reminder,
+            "pending_memory": self._pending_memory,
+            "active_travel": self._active_travel,
+            "active_incident": self._active_incident,
+            "idle_prompt_sent": self._idle_prompt_sent,
+        }
+
+    def _restore_state(self, state: dict[str, Any]) -> None:
+        self._mother_id = state.get("mother_id") or self._mother_id
+        self._caregiver_name = state.get("caregiver_name") or self._caregiver_name
+        self._foreground_app = state.get("foreground_app") or self._foreground_app
+        self._activation_source = state.get("activation_source") or self._activation_source
+        self._active_reminder = state.get("active_reminder")
+        self._pending_memory = state.get("pending_memory")
+        self._active_travel = state.get("active_travel")
+        self._active_incident = state.get("active_incident")
+        self._idle_prompt_sent = bool(state.get("idle_prompt_sent", False))
 
     def _next_unanswered_question(self) -> dict[str, Any] | None:
         if not self._active_incident:
@@ -468,14 +496,31 @@ class SakhieBrain(Brain):
         return None
 
     async def on_session_start(self, session):
-        await session.configure(
-            Config(
-                stt=SttConfig(model="audira-multi", languages=["en-IN", "kn", "hi"], patience=7),
-                tts=TtsConfig(language="en-IN", voice="aurivox-1/rohan"),
-                ack=AckConfig(enabled=True),
-                idle=IdleConfig(timeout_ms=15000),
-            )
+        sid = str(getattr(session, "session_id", "") or getattr(session, "id", "") or "")
+        self._session_id = sid or None
+        self._session_ended = False
+
+        # Enable redial ONLY when explicitly opted in AND backed by shared Redis storage
+        redial_requested = os.environ.get("SAKHIE_ENABLE_REDIAL", "false").strip().lower() == "true"
+        can_redial = bool(getattr(session, "can_redial", False))
+        enable_redial = bool(redial_requested and can_redial and self._state_store.is_shared_persistent)
+
+        cfg = Config(
+            stt=SttConfig(model="audira-multi", languages=["en-IN", "kn", "hi"], patience=7),
+            tts=TtsConfig(language="en-IN", voice="aurivox-1/rohan"),
+            ack=AckConfig(enabled=True),
+            idle=IdleConfig(timeout_ms=45000),
+            redial=RedialConfig(enabled=True) if enable_redial else None,
         )
+        await session.configure(cfg)
+
+        # Restore persisted state if resuming a redialed session
+        if self._session_id:
+            restored = await self._state_store.load(self._session_id)
+            if restored:
+                self._restore_state(restored)
+                print(f"[brain] restored session_state session_id={self._session_id}", flush=True)
+                return
         init = getattr(session, "init", None) or {}
         mother_id = init.get("mother_id") if isinstance(init, dict) else None
         if isinstance(init, dict):
@@ -504,6 +549,8 @@ class SakhieBrain(Brain):
             active_inc = await self.backend.fetch_active_safety_incident(self._mother_id)
             if active_inc:
                 self._active_incident = active_inc
+        if self._session_id:
+            await self._state_store.save(self._session_id, self._export_state())
 
     async def on_user_idle(self, session, idle):
         # Gentle, single check-in only when a safety incident or travel prompt is pending
@@ -524,8 +571,13 @@ class SakhieBrain(Brain):
         print(f"[brain] session_finalized mother={self._mother_id}", flush=True)
 
     async def on_session_end(self, session):
-        print(f"[brain] session_ended mother={self._mother_id}", flush=True)
+        if self._session_ended:
+            return
+        self._session_ended = True
+        print(f"[brain] session_ended session_id={self._session_id} mother={self._mother_id}", flush=True)
         self._idle_prompt_sent = False
+        if self._session_id:
+            await self._state_store.delete(self._session_id)
 
     async def on_error(self, session, error):
         print(f"[brain] session_error={error}", flush=True)
@@ -559,6 +611,18 @@ class SakhieBrain(Brain):
 
     async def on_user_message(self, session, message):
         yield SpeechStart()
+        try:
+            async for chunk in self._handle_user_turn(session, message):
+                yield chunk
+        except Exception as exc:
+            print(f"[brain] turn_error session_id={self._session_id}: {type(exc).__name__}: {exc}", flush=True)
+            yield SpeechChunk("Sorry Maa, I had a small trouble just now. Please tell me again.")
+        finally:
+            if self._session_id:
+                await self._state_store.save(self._session_id, self._export_state())
+            yield SpeechEnd()
+
+    async def _handle_user_turn(self, session, message):
         who = self._caregiver_name or "your family"
 
         # 0. Multilingual LLM Tool Router (Groq) when GROQ_API_KEY is configured
@@ -600,8 +664,7 @@ class SakhieBrain(Brain):
                     next_q = self._next_unanswered_question()
                     if next_q:
                         yield SpeechChunk(next_q["question"])
-                    yield SpeechEnd()
-                    return
+                        return
 
             if action == "safety.followup_answer" and self._active_incident:
                 next_q = self._next_unanswered_question()
@@ -622,14 +685,12 @@ class SakhieBrain(Brain):
                             yield SpeechChunk(nxt["question"])
                         else:
                             yield SpeechChunk(updated.get("recommended_action") or "Please stay safe and check with your family before taking any action.")
-                        yield SpeechEnd()
-                        return
+                            return
 
             if action == "safety.acknowledge_warning" and self._active_incident:
                 await self.backend.acknowledge_safety_warning(str(self._active_incident["id"]))
                 self._active_incident = None
                 yield SpeechChunk(spoken or "Thank you Maa. I am glad you stayed safe. I have updated the warning status.")
-                yield SpeechEnd()
                 return
 
             if action == "travel.cancel_booking":
@@ -639,18 +700,15 @@ class SakhieBrain(Brain):
                 if self._mother_id and self.backend.enabled:
                     await self.backend.propose_action(self._mother_id, "app.return_to_sakhie", {})
                 yield SpeechChunk(spoken or "Okay Maa, I have cancelled the temple ride request and brought you back to Sakhie. Nothing was booked.")
-                yield SpeechEnd()
                 return
 
             if action == "travel.report_fare":
                 if not self._active_travel or self._active_travel.get("state") not in ("UBER_HANDOFF_WAITING_FARE", "AWAITING_CONFIRMATION"):
                     yield SpeechChunk("Which temple would you like to visit, Maa? I can open Uber first so you can check the fare.")
-                    yield SpeechEnd()
                     return
                 fare_amount = routed.get("fare_amount")
                 if routed.get("needs_clarification") or not isinstance(fare_amount, int) or fare_amount <= 0:
                     yield SpeechChunk(spoken or "Sorry Maa, I could not catch the exact rupee amount. How many rupees is Uber showing?")
-                    yield SpeechEnd()
                     return
                 updated = await self.backend.report_travel_fare(str(self._active_travel["id"]), fare_amount, "INR")
                 if updated:
@@ -658,18 +716,15 @@ class SakhieBrain(Brain):
                     yield SpeechChunk(f"Okay Maa, the fare you reported seeing in Uber is ₹{fare_amount}. Would you like to continue?")
                 else:
                     yield SpeechChunk("I could not save that fare right now, Maa. The request may have expired — let's start again if you'd like.")
-                yield SpeechEnd()
                 return
 
             if action == "travel.report_outcome":
                 if not self._active_travel or self._active_travel.get("state") not in ("UBER_HANDOFF_BOOKING", "BOOKING"):
                     yield SpeechChunk(spoken or "Okay Maa. Let me know if you need any help with your temple ride.")
-                    yield SpeechEnd()
                     return
                 outcome = str(routed.get("travel_outcome") or "").strip().lower()
                 if outcome not in ("booked", "cancelled"):
                     yield SpeechChunk("Did you complete the booking inside Uber, Maa, or did you cancel it?")
-                    yield SpeechEnd()
                     return
                 updated = await self.backend.report_travel_outcome(str(self._active_travel["id"]), outcome)
                 self._active_travel = None
@@ -677,13 +732,11 @@ class SakhieBrain(Brain):
                     yield SpeechChunk("Okay Maa, I have noted that you reported booking the ride in Uber. Please check the Uber app for driver details, as I cannot independently verify the booking.")
                 else:
                     yield SpeechChunk("Okay Maa, I have noted that you cancelled the ride in Uber. Let me know whenever you want to plan another trip.")
-                yield SpeechEnd()
                 return
 
             if action == "travel.confirm_booking":
                 if not self._active_travel or self._active_travel.get("state") != "AWAITING_CONFIRMATION":
                     yield SpeechChunk("Which temple would you like to visit, Maa? I will check the details before booking.")
-                    yield SpeechEnd()
                     return
                 confirmed = await self.backend.confirm_travel(str(self._active_travel["id"]))
                 if confirmed and confirmed.get("uber_deep_link") and self._mother_id:
@@ -699,7 +752,6 @@ class SakhieBrain(Brain):
                     )
                 else:
                     yield SpeechChunk("I could not confirm the ride right now, Maa. Maybe the request expired — let me check again.")
-                yield SpeechEnd()
                 return
 
             if action == "travel.temple_request":
@@ -757,10 +809,8 @@ class SakhieBrain(Brain):
                                 yield SpeechChunk(
                                     f"Maa, I found {tr.get('destination_name')}, but I could not open Uber right now."
                                 )
-                        yield SpeechEnd()
-                        return
+                                return
                 yield SpeechChunk(spoken or "Okay Maa. Which temple would you like to visit?")
-                yield SpeechEnd()
                 return
 
             if action == "app.open":
@@ -775,14 +825,12 @@ class SakhieBrain(Brain):
                         yield SpeechChunk(f"I cannot open {app_name} right now, Amma.")
                 else:
                     yield SpeechChunk("I am not sure which app you want to open, Amma.")
-                yield SpeechEnd()
                 return
 
             if action in ("media.play", "media.next", "media.previous"):
                 if self._mother_id and self.backend.enabled:
                     await self.backend.propose_action(self._mother_id, action, {})
                 yield SpeechChunk(spoken or "Okay Amma, updating playback.")
-                yield SpeechEnd()
                 return
 
             if action == "media.volume_set":
@@ -796,21 +844,18 @@ class SakhieBrain(Brain):
                 if self._mother_id and self.backend.enabled:
                     await self.backend.propose_action(self._mother_id, "media.volume_set", args)
                 yield SpeechChunk(spoken or "Okay Amma, adjusting the volume.")
-                yield SpeechEnd()
                 return
 
             if action == "app.return_to_sakhie":
                 if self._mother_id and self.backend.enabled:
                     await self.backend.propose_action(self._mother_id, "app.return_to_sakhie", {})
                 yield SpeechChunk(spoken or "Okay Maa, bringing you back to Sakhie.")
-                yield SpeechEnd()
                 return
 
             if action == "android.navigation_back":
                 if self._mother_id and self.backend.enabled:
                     await self.backend.propose_action(self._mother_id, "app.return_to_sakhie", {})
                 yield SpeechChunk(spoken or "Okay Maa, bringing you back to Sakhie.")
-                yield SpeechEnd()
                 return
 
             if action == "android.scroll":
@@ -818,7 +863,6 @@ class SakhieBrain(Brain):
                 if self._mother_id and self.backend.enabled:
                     await self.backend.propose_action(self._mother_id, "android.scroll", {"direction": direction})
                 yield SpeechChunk(spoken or f"Okay Amma, scrolling {direction}.")
-                yield SpeechEnd()
                 return
 
             if action == "accessibility.click":
@@ -830,27 +874,23 @@ class SakhieBrain(Brain):
                     yield SpeechChunk(spoken or f"Okay Amma, trying to tap {target_desc}.")
                 else:
                     yield SpeechChunk("Which button would you like me to tap, Amma?")
-                yield SpeechEnd()
                 return
 
             if action == "music.stop":
                 if self._mother_id and self.backend.enabled:
                     await self.backend.propose_action(self._mother_id, "music.stop", {})
                 yield SpeechChunk(spoken or "Okay Amma... Stopping the music now.")
-                yield SpeechEnd()
                 return
 
             if action == "music.pause":
                 if self._mother_id and self.backend.enabled:
                     await self.backend.propose_action(self._mother_id, "music.pause", {})
                 yield SpeechChunk(spoken or "Okay Amma... Pausing the music.")
-                yield SpeechEnd()
                 return
 
             if action == "music.play":
                 if routed.get("needs_clarification"):
                     yield SpeechChunk(spoken or "What song or bhajan would you like to hear, Amma?")
-                    yield SpeechEnd()
                     return
                 query = str(routed.get("query") or "Hanuman bhajan").strip()
                 category = str(routed.get("category") or "devotional")
@@ -864,14 +904,12 @@ class SakhieBrain(Brain):
                         yield SpeechChunk(f"I could not reach your phone right now to play {query}, Amma.")
                 else:
                     yield SpeechChunk("I cannot start playback right now because the phone player is not connected, Amma.")
-                yield SpeechEnd()
                 return
 
             if action == "family.call_request":
                 if self._mother_id and self.backend.enabled:
                     await self.backend.propose_action(self._mother_id, "family.call_request", {"target": who})
                 yield SpeechChunk(spoken or f"Would you like me to prepare a call request to {who}? I will only do that after you confirm.")
-                yield SpeechEnd()
                 return
 
             if action in ("reminder.acknowledged", "reminder.not_completed", "reminder.repeat_requested", "reminder.unable_to_complete") and self._active_reminder:
@@ -881,7 +919,6 @@ class SakhieBrain(Brain):
                 if action in ("reminder.acknowledged", "reminder.unable_to_complete"):
                     self._active_reminder = None
                 yield SpeechChunk(spoken or f"Okay Amma, I have updated {title} for {who}.")
-                yield SpeechEnd()
                 return
 
             if action == "memory.confirm" and self._pending_memory:
@@ -890,13 +927,11 @@ class SakhieBrain(Brain):
                 content = self._pending_memory.get("content", "that")
                 self._pending_memory = None
                 yield SpeechChunk(spoken if saved else "I am sorry Amma, I could not save that right now.")
-                yield SpeechEnd()
                 return
 
             if action == "memory.reject" and self._pending_memory:
                 self._pending_memory = None
                 yield SpeechChunk(spoken or "Of course Amma, I will not remember that.")
-                yield SpeechEnd()
                 return
 
             if action == "memory.recall":
@@ -909,7 +944,6 @@ class SakhieBrain(Brain):
                         yield SpeechChunk("I don't have a confirmed memory saved about that yet, Amma.")
                 else:
                     yield SpeechChunk("I don't have a confirmed memory saved about that yet, Amma.")
-                yield SpeechEnd()
                 return
 
             if action == "memory.candidate":
@@ -922,12 +956,10 @@ class SakhieBrain(Brain):
                     if res and not res.get("duplicate") and res.get("memory"):
                         self._pending_memory = res["memory"]
                         yield SpeechChunk(spoken or f"Okay Amma... Would you like me to remember that: {content}?")
-                        yield SpeechEnd()
                         return
 
             if spoken:
                 yield SpeechChunk(spoken)
-                yield SpeechEnd()
                 return
 
         # 1. Pending memory confirmation takes priority if one was just asked
@@ -942,12 +974,10 @@ class SakhieBrain(Brain):
                     yield SpeechChunk(f"Okay Amma... I will remember: {content}")
                 else:
                     yield SpeechChunk("I am sorry Amma, I could not save that memory right now.")
-                yield SpeechEnd()
                 return
             if decision == "reject":
                 self._pending_memory = None
                 yield SpeechChunk("Of course Amma... I will not save that.")
-                yield SpeechEnd()
                 return
 
         # 2. Active reminder verbal response
@@ -972,7 +1002,6 @@ class SakhieBrain(Brain):
                 elif event_type == "reminder.unable_to_complete":
                     self._active_reminder = None
                     yield SpeechChunk(f"I understand Amma... I will let {who} know that you cannot complete {title}.")
-                yield SpeechEnd()
                 return
 
         # 3. Grounded memory retrieval query
@@ -985,15 +1014,13 @@ class SakhieBrain(Brain):
                     yield SpeechChunk("I don't have a confirmed memory saved about that yet, Amma. You can tell me and I will ask before remembering it.")
             else:
                 yield SpeechChunk("I don't have a confirmed memory saved about that yet, Amma.")
-            yield SpeechEnd()
-            return
+                return
 
         # 4. Everyday assistance & music intents (Gate 4 — structured, never faked!)
         intent = parse_everyday_intent(message.text, caregiver_name=self._caregiver_name)
         if intent is not None:
             if intent.needs_clarification and intent.clarification_prompt:
                 yield SpeechChunk(intent.clarification_prompt)
-                yield SpeechEnd()
                 return
             if intent.action_type == "music.play":
                 query = str(intent.arguments.get("query", "music"))
@@ -1007,14 +1034,12 @@ class SakhieBrain(Brain):
                         yield SpeechChunk(f"I could not reach your phone player right now for {query}, Amma.")
                 else:
                     yield SpeechChunk(f"I cannot start playback right now because the phone player is not connected, Amma.")
-                yield SpeechEnd()
                 return
             if intent.action_type in ("music.stop", "music.pause"):
                 if self._mother_id and self.backend.enabled:
                     await self.backend.propose_action(self._mother_id, intent.action_type, {})
                 verb = "stop" if intent.action_type == "music.stop" else "pause"
                 yield SpeechChunk(f"Okay Amma... Asking your phone to {verb} the music.")
-                yield SpeechEnd()
                 return
             if intent.action_type == "family.call_request":
                 if self._mother_id and self.backend.enabled:
@@ -1022,13 +1047,11 @@ class SakhieBrain(Brain):
                 yield SpeechChunk(
                     f"Would you like me to prepare a call request to {who}? I will only do that after you confirm on your phone."
                 )
-                yield SpeechEnd()
                 return
             if intent.action_type == "assistant.help":
                 yield SpeechChunk(
                     f"I am right here with you, Amma. You can ask me to play a Hanuman bhajan, stop the music, check reminders from {who}, or remember something important for you."
                 )
-                yield SpeechEnd()
                 return
 
         # 5. Controlled memory candidate extraction (always asks confirmation!)
@@ -1050,11 +1073,9 @@ class SakhieBrain(Brain):
                     yield SpeechChunk(
                         f"Okay Amma... Would you like me to remember that: {candidate['content']}?"
                     )
-                yield SpeechEnd()
                 return
 
         yield SpeechChunk("I heard you say... " + message.text)
-        yield SpeechEnd()
 
 
 async def main():

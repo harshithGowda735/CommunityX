@@ -45,6 +45,9 @@ class SakhieNotificationListener : NotificationListenerService() {
         val combined = "$title $text".trim()
         if (!hasSuspiciousSignal(combined)) return
 
+        // Deduplicate repeated/updated identical notifications within 5 minutes
+        if (isDuplicate("$pkg|$title|$text")) return
+
         // On-device privacy redaction BEFORE transmission
         val redacted = redactSensitive(combined)
         val attachmentName = apkRegex.find(combined)?.value
@@ -133,6 +136,28 @@ class SakhieNotificationListener : NotificationListenerService() {
     companion object {
         private const val SAFETY_CHANNEL_ID = "sakhie_safety_warnings"
         private const val SAFETY_NOTIF_ID = 4601
+        private const val DEDUPE_WINDOW_MS = 5 * 60 * 1000L
+        private val seenNotifications = LinkedHashMap<Int, Long>()
+
+        @Synchronized
+        fun isDuplicate(signature: String): Boolean {
+            val now = System.currentTimeMillis()
+            val iter = seenNotifications.entries.iterator()
+            while (iter.hasNext()) {
+                if (now - iter.next().value > DEDUPE_WINDOW_MS) iter.remove()
+            }
+            val key = signature.hashCode()
+            if (seenNotifications.containsKey(key)) return true
+            seenNotifications[key] = now
+            if (seenNotifications.size > 100) {
+                val oldest = seenNotifications.entries.iterator()
+                if (oldest.hasNext()) {
+                    oldest.next()
+                    oldest.remove()
+                }
+            }
+            return false
+        }
 
         val MONITORED_PACKAGES = setOf(
             "com.whatsapp",

@@ -94,6 +94,14 @@ object AndroidActionGateway {
             }
 
             "android.scroll" -> {
+                val fgPkg = SakhieAccessibilityService.currentForegroundPackage?.lowercase().orEmpty()
+                if (fgPkg in SakhieAccessibilityService.FINANCIAL_BLOCKED_PACKAGES) {
+                    return ActionResult(
+                        "unsupported",
+                        action.type,
+                        "Automated scrolling inside payment apps is disabled for your safety.",
+                    )
+                }
                 val service = SakhieAccessibilityService.instance
                     ?: return ActionResult(
                         "permission_required",
@@ -109,6 +117,14 @@ object AndroidActionGateway {
             }
 
             "accessibility.click" -> {
+                val fgPkg = SakhieAccessibilityService.currentForegroundPackage?.lowercase().orEmpty()
+                if (fgPkg in SakhieAccessibilityService.FINANCIAL_BLOCKED_PACKAGES) {
+                    return ActionResult(
+                        "unsupported",
+                        action.type,
+                        "Automated tapping inside payment apps is disabled for your safety.",
+                    )
+                }
                 val service = SakhieAccessibilityService.instance
                     ?: return ActionResult(
                         "permission_required",
