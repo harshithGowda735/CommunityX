@@ -13,8 +13,32 @@ from session_store import SessionStateStore
 
 SENSITIVE_KEYWORDS = ("otp", "password", "pin", "cvv", "bank account", "upi", "aadhaar", "pan card")
 
+_VALID_MEMORY_CATEGORIES = {
+    "preference",
+    "daily_routine",
+    "family_relationship",
+    "important_date",
+    "personal_context",
+    "frequent_topic",
+}
 
-import re
+
+def _normalize_memory_category(raw: str | None) -> str:
+    val = (raw or "").strip().lower().replace(" ", "_")
+    if val in _VALID_MEMORY_CATEGORIES:
+        return val
+    if "routine" in val or "daily" in val or "habit" in val:
+        return "daily_routine"
+    if "family" in val or "relation" in val or "son" in val or "daughter" in val:
+        return "family_relationship"
+    if "date" in val or "birthday" in val or "anniversary" in val:
+        return "important_date"
+    if "topic" in val:
+        return "frequent_topic"
+    if "context" in val or "personal" in val:
+        return "personal_context"
+    return "preference"
+
 
 def extract_explicit_fare_inr(text: str) -> int | None:
     """Extract a single unambiguous positive INR integer spoken by Maa.
@@ -547,21 +571,26 @@ class ReminderBackendClient:
     ) -> dict[str, Any] | None:
         if not self.enabled or not mother_id:
             return None
+        safe_category = _normalize_memory_category(category)
         try:
-            async with httpx.AsyncClient(timeout=5) as client:
+            async with httpx.AsyncClient(timeout=8) as client:
                 r = await client.post(
                     f"{self.base_url}/api/v1/memories/candidates",
                     json={
                         "mother_id": mother_id,
-                        "category": category,
+                        "category": safe_category,
                         "content": content,
                         "confidence": "needs_confirmation",
                         "source_note": source_note,
                     },
                     headers=self._headers(),
                 )
-                return r.json() if r.status_code == 201 else None
-        except Exception:
+                if r.status_code not in (200, 201):
+                    print(f"[brain] create_memory_candidate HTTP {r.status_code}", flush=True)
+                    return None
+                return r.json()
+        except Exception as exc:
+            print(f"[brain] create_memory_candidate error: {type(exc).__name__}", flush=True)
             return None
 
     async def confirm_memory(self, memory_id: str, note: str | None = None) -> bool:
@@ -1397,15 +1426,32 @@ class SakhieBrain(Brain):
 
             if action == "memory.candidate":
                 content = str(routed.get("content") or message.text).strip()
-                cat = str(routed.get("category") or "preference")
+                cat = _normalize_memory_category(str(routed.get("category") or "preference"))
                 if self._mother_id and self.backend.enabled:
                     res = await self.backend.create_memory_candidate(
                         self._mother_id, cat, content, source_note="Heard during voice conversation"
                     )
-                    if res and not res.get("duplicate") and res.get("memory"):
+                    if res and res.get("memory"):
                         self._pending_memory = res["memory"]
+                        if res.get("duplicate"):
+                            yield SpeechChunk(
+                                "I already remember that, Amma."
+                                if self._current_tts_lang == "en-IN"
+                                else "ಅಮ್ಮ, ಅದು ನನಗೆ ಈಗಾಗಲೇ ನೆನಪಿದೆ."
+                                if self._current_tts_lang == "kn-IN"
+                                else "माँ, यह मुझे पहले से याद है।"
+                            )
+                            return
                         yield SpeechChunk(spoken or f"Okay Amma... Would you like me to remember that: {content}?")
                         return
+                    yield SpeechChunk(
+                        "I could not save that memory right now, Amma. Please try again in a moment."
+                        if self._current_tts_lang == "en-IN"
+                        else "ಅಮ್ಮ, ಈಗ ಆ ನೆನಪನ್ನು ಉಳಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. ದಯವಿಟ್ಟು ಸ್ವಲ್ಪ ಸಮಯದ ನಂತರ ಮತ್ತೆ ಹೇಳಿ."
+                        if self._current_tts_lang == "kn-IN"
+                        else "माँ, अभी मैं यह याद सेव नहीं कर पाई। कृपया थोड़ी देर में फिर से बताइए।"
+                    )
+                    return
 
             if spoken:
                 yield SpeechChunk(spoken)
