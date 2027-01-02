@@ -6,11 +6,13 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.media.AudioAttributes
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -244,6 +246,7 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
                 else -> Locale.forLanguageTag("en-IN")
             }
             activeTts = TextToSpeech(appContext) { status ->
+                Log.i("SakhieTTS", "init status=$status lang=$prefLang")
                 if (status != TextToSpeech.SUCCESS) {
                     complete()
                     return@TextToSpeech
@@ -252,21 +255,34 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
                     complete()
                     return@TextToSpeech
                 }
+                tts.setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ALARM)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build()
+                )
                 val res = tts.setLanguage(locale)
+                Log.i("SakhieTTS", "setLanguage($locale)=$res")
                 if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
-                    tts.setLanguage(Locale.forLanguageTag("en-IN"))
+                    val fallbackRes = tts.setLanguage(Locale.forLanguageTag("en-IN"))
+                    Log.i("SakhieTTS", "fallback setLanguage(en-IN)=$fallbackRes")
                 }
                 tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                    override fun onStart(utteranceId: String?) {}
+                    override fun onStart(utteranceId: String?) {
+                        Log.i("SakhieTTS", "onStart $utteranceId")
+                    }
                     override fun onDone(utteranceId: String?) {
+                        Log.i("SakhieTTS", "onDone $utteranceId")
                         mainHandler.post { complete() }
                     }
                     @Deprecated("Deprecated in Java")
                     override fun onError(utteranceId: String?) {
+                        Log.e("SakhieTTS", "onError $utteranceId")
                         mainHandler.post { complete() }
                     }
                 })
-                tts.speak(utterance, TextToSpeech.QUEUE_FLUSH, null, "sakhie_rem_${System.currentTimeMillis()}")
+                val speakCode = tts.speak(utterance, TextToSpeech.QUEUE_FLUSH, null, "sakhie_rem_${System.currentTimeMillis()}")
+                Log.i("SakhieTTS", "speakCode=$speakCode")
             }
         } catch (_: Exception) {
             complete()
