@@ -14,6 +14,89 @@ from session_store import SessionStateStore
 SENSITIVE_KEYWORDS = ("otp", "password", "pin", "cvv", "bank account", "upi", "aadhaar", "pan card")
 
 
+import re
+
+def extract_explicit_fare_inr(text: str) -> int | None:
+    """Extract a single unambiguous positive INR integer spoken by Maa.
+
+    Returns None when no number or multiple conflicting numbers appear, so Sakhie
+    never guesses or reads back a wrong fare.
+    """
+    if not text:
+        return None
+    matches = re.findall(r"(?:₹\s*|rs\.?\s*|inr\s*)?(\d{1,5})\b", text.lower())
+    nums = [int(m) for m in matches if 1 <= int(m) <= 50000]
+    unique = set(nums)
+    if len(unique) == 1:
+        return next(iter(unique))
+    return None
+
+
+def travel_phrase(key: str, lang: str, **kwargs: Any) -> str:
+    """Return a concise Uber travel response strictly in Maa's selected language."""
+    dest = kwargs.get("dest") or "the temple"
+    fare = kwargs.get("fare")
+    phrases: dict[str, dict[str, str]] = {
+        "ask_temple": {
+            "kn-IN": "ಸರಿ ಅಮ್ಮ, ಯಾವ ದೇವಸ್ಥಾನಕ್ಕೆ ಹೋಗಬೇಕು?",
+            "hi-IN": "ठीक है माँ, आप किस मंदिर जाना चाहती हैं?",
+            "en-IN": "Okay Maa. Which temple would you like to visit?",
+        },
+        "opening_uber_check_fare": {
+            "kn-IN": f"ಅಮ್ಮ, {dest} ಸಿಕ್ಕಿದೆ. Uber ತೆರೆಯುತ್ತಿದ್ದೇನೆ. ದಯವಿಟ್ಟು Uber ನಲ್ಲಿ ತೋರಿಸುವ ಆಟೋ ದರ ನೋಡಿ ನನಗೆ ಹೇಳಿ.",
+            "hi-IN": f"माँ, {dest} मिल गया। मैं Uber खोल रही हूँ। कृपया Uber में दिखने वाला ऑटो किराया देखकर मुझे बताइए।",
+            "en-IN": f"Maa, I found {dest}. Opening Uber with your current location as pickup. Please check the auto fare displayed in Uber and tell me when you can see it.",
+        },
+        "opening_uber_short": {
+            "kn-IN": "ಅಮ್ಮ, Uber ನಲ್ಲಿ ತೋರಿಸುವ ಆಟೋ ದರ ನೋಡಿ ನನಗೆ ಹೇಳಿ.",
+            "hi-IN": "माँ, कृपया Uber में दिखने वाला ऑटो किराया देखकर मुझे बताइए।",
+            "en-IN": "Maa, please check the auto fare displayed in Uber. Tell me when you can see it.",
+        },
+        "ask_fare_again": {
+            "kn-IN": "ಕ್ಷಮಿಸಿ ಅಮ್ಮ, ನಿಖರವಾದ ರೂಪಾಯಿ ದರ ಕೇಳಿಸಲಿಲ್ಲ. Uber ನಲ್ಲಿ ಎಷ್ಟು ರೂಪಾಯಿ ತೋರಿಸುತ್ತಿದೆ?",
+            "hi-IN": "माफ़ कीजिए माँ, सही रुपये की रकम समझ नहीं आई। Uber में कितने रुपये दिखा रहा है?",
+            "en-IN": "Sorry Maa, I could not catch the exact rupee amount. How many rupees is Uber showing?",
+        },
+        "confirm_fare": {
+            "kn-IN": f"ಸರಿ ಅಮ್ಮ, ನೀವು ಹೇಳಿದ Uber ದರ ₹{fare}. ಮುಂದುವರಿಯೋಣವೇ?",
+            "hi-IN": f"ठीक है माँ, आपने Uber में किराया ₹{fare} बताया है। क्या आगे बढ़ें?",
+            "en-IN": f"Okay Maa, the fare you reported seeing in Uber is ₹{fare}. Would you like to continue?",
+        },
+        "cancelled": {
+            "kn-IN": "ಸರಿ ಅಮ್ಮ, ದೇವಸ್ಥಾನದ ರೈಡ್ ವಿನಂತಿಯನ್ನು ರದ್ದುಗೊಳಿಸಿ Sakhie ಗೆ ಮರಳುತ್ತಿದ್ದೇನೆ. ಏನನ್ನೂ ಬುಕ್ ಮಾಡಿಲ್ಲ.",
+            "hi-IN": "ठीक है माँ, मैंने मंदिर की राइड रद्द कर दी है और आपको Sakhie पर वापस ला रही हूँ। कुछ भी बुक नहीं हुआ है।",
+            "en-IN": "Okay Maa, I have cancelled the temple ride request and brought you back to Sakhie. Nothing was booked.",
+        },
+        "reopen_uber": {
+            "kn-IN": f"ಸರಿ ಅಮ್ಮ, {dest} ಗಾಗಿ Uber ಮತ್ತೆ ತೆರೆಯುತ್ತಿದ್ದೇನೆ. ದಯವಿಟ್ಟು ಪರಿಶೀಲಿಸಿ Uber ಒಳಗೆ ನೀವೇ ಬುಕ್ ಮಾಡಿ.",
+            "hi-IN": f"ठीक है माँ, {dest} के लिए Uber फिर से खोल रही हूँ। कृपया देखकर Uber में खुद बुक करें।",
+            "en-IN": f"Okay Maa, reopening Uber with {dest} prefilled. Please review the ride and complete the booking in Uber.",
+        },
+        "outcome_booked": {
+            "kn-IN": "ಸರಿ ಅಮ್ಮ, ನೀವು Uber ನಲ್ಲಿ ಬುಕ್ ಮಾಡಿದ್ದೀರಿ ಎಂದು ದಾಖಲಿಸಿದ್ದೇನೆ. ಚಾಲಕರ ವಿವರಗಳಿಗಾಗಿ ದಯವಿಟ್ಟು Uber ಆಪ್ ನೋಡಿ.",
+            "hi-IN": "ठीक है माँ, मैंने दर्ज कर लिया है कि आपने Uber में बुक कर लिया। ड्राइवर की जानकारी के लिए कृपया Uber ऐप देखें।",
+            "en-IN": "Okay Maa, I have noted that you reported booking the ride in Uber. Please check the Uber app for driver details, as I cannot independently verify the booking.",
+        },
+        "outcome_cancelled": {
+            "kn-IN": "ಸರಿ ಅಮ್ಮ, ನೀವು Uber ನಲ್ಲಿ ರೈಡ್ ರದ್ದುಗೊಳಿಸಿದ್ದೀರಿ ಎಂದು ದಾಖಲಿಸಿದ್ದೇನೆ.",
+            "hi-IN": "ठीक है माँ, मैंने दर्ज कर लिया है कि आपने Uber में राइड रद्द कर दी।",
+            "en-IN": "Okay Maa, I have noted that you cancelled the ride in Uber. Let me know whenever you want to plan another trip.",
+        },
+        "need_location": {
+            "kn-IN": f"ಸರಿ ಅಮ್ಮ, {dest} ಸಿಕ್ಕಿದೆ. ದಯವಿಟ್ಟು ನಿಮ್ಮ ಫೋನಿನಲ್ಲಿ location ಅನುಮತಿ ನೀಡಿ.",
+            "hi-IN": f"ठीक है माँ, {dest} मिल गया। कृपया अपने फ़ोन में location की अनुमति दें।",
+            "en-IN": f"Okay Maa, I found {dest}. Please allow location on your phone so I can check your pickup point and open Uber.",
+        },
+        "fare_save_failed": {
+            "kn-IN": "ಅಮ್ಮ, ಈಗ ಆ ದರವನ್ನು ಉಳಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. ದಯವಿಟ್ಟು ಮತ್ತೆ ಪ್ರಯತ್ನಿಸೋಣ.",
+            "hi-IN": "माँ, अभी यह किराया सेव नहीं हो पाया। चलिए फिर से शुरू करते हैं।",
+            "en-IN": "I could not save that fare right now, Maa. The request may have expired — let's start again if you'd like.",
+        },
+    }
+    bucket = phrases.get(key) or {}
+    return bucket.get(lang) or bucket.get("en-IN") or ""
+
+
 def classify_reminder_response(text: str) -> str | None:
     """Map mother's spoken utterance to a structured reminder event type.
 
@@ -1049,44 +1132,52 @@ class SakhieBrain(Brain):
                     self._active_travel = None
                 if self._mother_id and self.backend.enabled:
                     await self.backend.propose_action(self._mother_id, "app.return_to_sakhie", {})
-                yield SpeechChunk(spoken or "Okay Maa, I have cancelled the temple ride request and brought you back to Sakhie. Nothing was booked.")
+                yield SpeechChunk(travel_phrase("cancelled", self._current_tts_lang))
                 return
 
             if action == "travel.report_fare":
                 if not self._active_travel or self._active_travel.get("state") not in ("UBER_HANDOFF_WAITING_FARE", "AWAITING_CONFIRMATION"):
-                    yield SpeechChunk("Which temple would you like to visit, Maa? I can open Uber first so you can check the fare.")
+                    yield SpeechChunk(travel_phrase("ask_temple", self._current_tts_lang))
                     return
-                fare_amount = routed.get("fare_amount")
-                if routed.get("needs_clarification") or not isinstance(fare_amount, int) or fare_amount <= 0:
-                    yield SpeechChunk(spoken or "Sorry Maa, I could not catch the exact rupee amount. How many rupees is Uber showing?")
+                # Always prefer the exact unambiguous rupee integer spoken by Maa over LLM-guessed numbers.
+                explicit_fare = extract_explicit_fare_inr(message.text)
+                fare_amount = explicit_fare if explicit_fare is not None else routed.get("fare_amount")
+                if explicit_fare is None and (routed.get("needs_clarification") or not isinstance(fare_amount, int) or fare_amount <= 0):
+                    yield SpeechChunk(travel_phrase("ask_fare_again", self._current_tts_lang))
+                    return
+                if not isinstance(fare_amount, int) or fare_amount <= 0:
+                    yield SpeechChunk(travel_phrase("ask_fare_again", self._current_tts_lang))
                     return
                 updated = await self.backend.report_travel_fare(str(self._active_travel["id"]), fare_amount, "INR")
                 if updated:
                     self._active_travel = updated
-                    yield SpeechChunk(f"Okay Maa, the fare you reported seeing in Uber is ₹{fare_amount}. Would you like to continue?")
+                    yield SpeechChunk(travel_phrase("confirm_fare", self._current_tts_lang, fare=fare_amount))
                 else:
-                    yield SpeechChunk("I could not save that fare right now, Maa. The request may have expired — let's start again if you'd like.")
+                    yield SpeechChunk(travel_phrase("fare_save_failed", self._current_tts_lang))
                 return
 
             if action == "travel.report_outcome":
                 if not self._active_travel or self._active_travel.get("state") not in ("UBER_HANDOFF_BOOKING", "BOOKING"):
-                    yield SpeechChunk(spoken or "Okay Maa. Let me know if you need any help with your temple ride.")
+                    yield SpeechChunk(spoken or travel_phrase("ask_temple", self._current_tts_lang))
                     return
                 outcome = str(routed.get("travel_outcome") or "").strip().lower()
                 if outcome not in ("booked", "cancelled"):
-                    yield SpeechChunk("Did you complete the booking inside Uber, Maa, or did you cancel it?")
+                    yield SpeechChunk(
+                        "Did you complete the booking inside Uber, Maa, or did you cancel it?"
+                        if self._current_tts_lang == "en-IN"
+                        else travel_phrase("outcome_cancelled", self._current_tts_lang)
+                    )
                     return
                 updated = await self.backend.report_travel_outcome(str(self._active_travel["id"]), outcome)
                 self._active_travel = None
-                if outcome == "booked":
-                    yield SpeechChunk("Okay Maa, I have noted that you reported booking the ride in Uber. Please check the Uber app for driver details, as I cannot independently verify the booking.")
-                else:
-                    yield SpeechChunk("Okay Maa, I have noted that you cancelled the ride in Uber. Let me know whenever you want to plan another trip.")
+                yield SpeechChunk(
+                    travel_phrase("outcome_booked" if outcome == "booked" else "outcome_cancelled", self._current_tts_lang)
+                )
                 return
 
             if action == "travel.confirm_booking":
                 if not self._active_travel or self._active_travel.get("state") != "AWAITING_CONFIRMATION":
-                    yield SpeechChunk("Which temple would you like to visit, Maa? I will check the details before booking.")
+                    yield SpeechChunk(travel_phrase("ask_temple", self._current_tts_lang))
                     return
                 confirmed = await self.backend.confirm_travel(str(self._active_travel["id"]))
                 if confirmed and confirmed.get("uber_deep_link") and self._mother_id:
@@ -1097,11 +1188,10 @@ class SakhieBrain(Brain):
                     )
                     self._active_travel = confirmed
                     yield SpeechChunk(
-                        spoken
-                        or f"Okay Maa, reopening Uber with {confirmed.get('destination_name', 'the temple')} prefilled. Please review the ride and complete the booking in Uber."
+                        travel_phrase("reopen_uber", self._current_tts_lang, dest=confirmed.get("destination_name", "the temple"))
                     )
                 else:
-                    yield SpeechChunk("I could not confirm the ride right now, Maa. Maybe the request expired — let me check again.")
+                    yield SpeechChunk(travel_phrase("fare_save_failed", self._current_tts_lang))
                 return
 
             if action == "travel.temple_request":
@@ -1112,7 +1202,8 @@ class SakhieBrain(Brain):
                         self._active_travel = tr
                         st = tr.get("state")
                         if st == "DESTINATION_REQUIRED":
-                            yield SpeechChunk(spoken or "Okay Maa. Which temple would you like to visit?")
+                            yield SpeechChunk(travel_phrase("ask_temple", self._current_tts_lang))
+                            return
                         elif st == "LOCATION_RESOLUTION":
                             if tr.get("uber_deep_link"):
                                 handed = await self.backend.handoff_travel(str(tr["id"]))
@@ -1128,21 +1219,21 @@ class SakhieBrain(Brain):
                                     },
                                 )
                                 yield SpeechChunk(
-                                    f"Maa, I found {tr.get('destination_name')}. Opening Uber with your current location as pickup. "
-                                    "Please check the auto fare displayed in Uber and tell me when you can see it."
+                                    travel_phrase("opening_uber_check_fare", self._current_tts_lang, dest=tr.get("destination_name", "the temple"))
                                 )
+                                return
                             else:
                                 yield SpeechChunk(
-                                    spoken
-                                    or f"Okay Maa, I found {tr.get('destination_name')}. Please allow location on your phone so I can check your pickup point and open Uber."
+                                    travel_phrase("need_location", self._current_tts_lang, dest=tr.get("destination_name", "the temple"))
                                 )
+                                return
                         elif st == "AWAITING_CONFIRMATION":
                             fare = tr.get("fare_estimate_text")
                             if fare and tr.get("estimate_source") == "uber_api":
                                 yield SpeechChunk(
-                                    f"Maa, your pickup is {tr.get('pickup_label')} and destination is {tr.get('destination_name')}. "
-                                    f"The estimated Uber Auto fare is {fare} {tr.get('currency', 'INR')}. Would you like me to proceed with booking?"
+                                    travel_phrase("confirm_fare", self._current_tts_lang, fare=fare)
                                 )
+                                return
                             elif tr.get("uber_deep_link"):
                                 handed = await self.backend.handoff_travel(str(tr["id"]))
                                 if handed:
@@ -1152,15 +1243,12 @@ class SakhieBrain(Brain):
                                     "travel.open_uber",
                                     {"uber_deep_link": tr["uber_deep_link"], "destination": tr.get("destination_name", ""), "travel_id": tr["id"]},
                                 )
-                                yield SpeechChunk(
-                                    "Maa, please check the auto fare displayed in Uber. Tell me when you can see it."
-                                )
-                            else:
-                                yield SpeechChunk(
-                                    f"Maa, I found {tr.get('destination_name')}, but I could not open Uber right now."
-                                )
+                                yield SpeechChunk(travel_phrase("opening_uber_short", self._current_tts_lang))
                                 return
-                yield SpeechChunk(spoken or "Okay Maa. Which temple would you like to visit?")
+                            else:
+                                yield SpeechChunk(travel_phrase("need_location", self._current_tts_lang, dest=tr.get("destination_name", "the temple")))
+                                return
+                yield SpeechChunk(spoken or travel_phrase("ask_temple", self._current_tts_lang))
                 return
 
             if action == "app.open":

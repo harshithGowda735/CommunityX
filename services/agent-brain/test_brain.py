@@ -250,3 +250,20 @@ def test_inbound_server_health_and_unauth_ws_rejected():
     except WebSocketDisconnect as exc:
         rejected = (exc.code == 1008)
     assert rejected is True
+
+
+def test_explicit_fare_extraction_and_localized_travel_phrases():
+    from brain import extract_explicit_fare_inr, travel_phrase
+
+    assert extract_explicit_fare_inr("It is showing 240 rupees") == 240
+    assert extract_explicit_fare_inr("₹185") == 185
+    assert extract_explicit_fare_inr("120 rupayi torstide") == 120
+    assert extract_explicit_fare_inr("no fare here") is None
+    assert extract_explicit_fare_inr("either 120 or 180 rupees") is None
+
+    assert "₹240" in travel_phrase("confirm_fare", "kn-IN", fare=240)
+    assert "ಮುಂದುವರಿಯೋಣವೇ" in travel_phrase("confirm_fare", "kn-IN", fare=240)
+    assert "₹240" in travel_phrase("confirm_fare", "hi-IN", fare=240)
+    assert "क्या आगे बढ़ें" in travel_phrase("confirm_fare", "hi-IN", fare=240)
+    assert "ISKCON" in travel_phrase("opening_uber_check_fare", "kn-IN", dest="ISKCON Temple")
+

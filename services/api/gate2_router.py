@@ -1320,7 +1320,11 @@ def list_conversations(
 
     stmt = select(VoiceSession).where(VoiceSession.mother_id == mother_id)
     if language:
-        stmt = stmt.where(VoiceSession.language == language)
+        lang_clean = language.strip()
+        if lang_clean in ("kn", "hi", "en"):
+            stmt = stmt.where(VoiceSession.language.startswith(lang_clean))
+        else:
+            stmt = stmt.where(VoiceSession.language == lang_clean)
     if date_from:
         stmt = stmt.where(VoiceSession.created_at >= datetime.fromisoformat(date_from).replace(tzinfo=UTC))
     if date_to:
@@ -1389,6 +1393,7 @@ def record_conversation_turn(
     if user.role != "mother":
         raise HTTPException(status_code=403, detail="Only mother voice sessions may record turns.")
     vs_id = payload.voice_session_id
+    created_new_session = False
     if vs_id is None:
         vs = VoiceSession(
             voqalize_session_id=f"local-{uuid.uuid4()}",
@@ -1400,6 +1405,7 @@ def record_conversation_turn(
         db.add(vs)
         db.flush()
         vs_id = vs.id
+        created_new_session = True
     else:
         vs = db.get(VoiceSession, vs_id)
         if vs is None or vs.mother_id != user.id:
@@ -1414,8 +1420,19 @@ def record_conversation_turn(
     )
     user.last_active_at = datetime.now(UTC)
     db.add(turn)
+    if created_new_session:
+        emit_activity(
+            db,
+            mother_id=user.id,
+            voice_session_id=vs_id,
+            event_type="voice.conversation_started",
+            summary="Started a voice conversation with Sakhie",
+            consent_key="activity_sharing",
+            details={"language": payload.language},
+        )
     db.commit()
     db.refresh(turn)
+    hub.publish(str(user.id), "conversation.turn", {"voice_session_id": str(vs_id), "speaker": payload.speaker})
     hub.publish(str(user.id), "conversation.turn", {"voice_session_id": str(vs_id)})
     return {"id": str(turn.id), "voice_session_id": str(vs_id)}
 
