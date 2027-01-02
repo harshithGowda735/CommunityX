@@ -2,10 +2,13 @@
 
 **A voice-first AI companion for elderly parents — and a little more peace of mind for the families who love them.**
 
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-Vercel-2F6B22)](https://community-x-1kq6-indol.vercel.app)
 [![Platform](https://img.shields.io/badge/Android-Kotlin%20%2B%20Compose-315746)](#the-engineering-behind-sakhie)
-[![Voice Runtime](https://img.shields.io/badge/Voice-Voqalize%200.18.0-a56f32)](#the-voice-engine-behind-the-relationship-voqalize)
+[![Voice Runtime](https://img.shields.io/badge/Voice-Voqalize%200.18.0-a56f32)](#voice-engine-powered-by-voqalize)
 [![Backend](https://img.shields.io/badge/Backend-FastAPI%20%2B%20PostgreSQL%20%2B%20Redis-315746)](#the-engineering-behind-sakhie)
-[![Dashboard](https://img.shields.io/badge/Dashboard-Next.js%2016%20%2B%20TypeScript-556159)](#the-engineering-behind-sakhie)
+[![Dashboard](https://img.shields.io/badge/Dashboard-Next.js%2016%20%2B%20TypeScript-556159)](https://community-x-1kq6-indol.vercel.app/dashboard)
+
+**Live links:** [Web App](https://community-x-1kq6-indol.vercel.app) · [Family Dashboard](https://community-x-1kq6-indol.vercel.app/dashboard) · [FastAPI Backend](https://communityx-2.onrender.com/health) · [Agent Brain](https://communityx-d5hv.onrender.com/health/ready)
 
 ---
 
