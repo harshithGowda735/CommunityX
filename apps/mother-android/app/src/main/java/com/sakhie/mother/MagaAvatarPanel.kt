@@ -1,6 +1,8 @@
 package com.sakhie.mother
 
 import android.util.Log
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.widget.FrameLayout
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,6 +17,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -30,6 +33,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.sakhie.mother.ui.SakhiePalette
 import com.voqalize.android.VoqalizeClient
 import com.voqalize.avatar.AvatarView
+import kotlinx.coroutines.delay
 
 /**
  * Real-time avatar states driven by actual VoqalizeEvent callbacks.
@@ -55,11 +59,8 @@ val SWITCHABLE_AVATAR_CHARACTERS = listOf(
 )
 
 /**
- * Renders Voqalize's native real-time lip-synced AvatarView bound directly
+ * Renders Voqalize's native Vulkan real-time lip-synced AvatarView bound directly
  * to the existing VoqalizeClient WebRTC session (zero extra video stream or audio path).
- *
- * Zero overlay pills on the face. No static unrelated portrait — shows the real
- * Voqalize character selected by the user.
  */
 @Composable
 fun MagaAvatarPanel(
@@ -69,7 +70,6 @@ fun MagaAvatarPanel(
     characterName: String = DEFAULT_AVATAR_CHARACTER,
     modifier: Modifier = Modifier,
 ) {
-    var avatarDrawing by remember(isConnected, characterName) { mutableStateOf(false) }
     var avatarFailed by remember(isConnected, characterName) { mutableStateOf(false) }
     var activeView by remember { mutableStateOf<AvatarView?>(null) }
 
@@ -89,6 +89,13 @@ fun MagaAvatarPanel(
         }
     }
 
+    LaunchedEffect(isConnected, characterName, activeView) {
+        if (isConnected) {
+            delay(2000)
+            Log.i("MagaAvatar", "status after 2s char=$characterName => ${activeView?.status()}")
+        }
+    }
+
     val borderColor = when (avatarState) {
         MagaAvatarState.LISTENING, MagaAvatarState.INTERRUPTED -> SakhiePalette.Botanical
         MagaAvatarState.THINKING -> SakhiePalette.Honey
@@ -97,7 +104,7 @@ fun MagaAvatarPanel(
     }
 
     Surface(
-        modifier = modifier.size(width = 236.dp, height = 276.dp),
+        modifier = modifier.size(width = 248.dp, height = 300.dp),
         shape = RoundedCornerShape(28.dp),
         color = SakhiePalette.SurfaceWarm,
         border = BorderStroke(2.5.dp, borderColor),
@@ -114,22 +121,19 @@ fun MagaAvatarPanel(
                     modifier = Modifier.fillMaxSize(),
                     factory = { ctx ->
                         AvatarView(ctx, voiceClient, characterName).apply {
+                            layoutParams = FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT)
                             onDrawing = { state ->
                                 Log.i("MagaAvatar", "onDrawing char=$characterName state=$state status=${status()}")
-                                avatarDrawing = true
                             }
                             onFailed = { reason ->
                                 Log.w("MagaAvatar", "onFailed char=$characterName reason=$reason")
                                 avatarFailed = true
-                                avatarDrawing = false
                             }
                             activeView = this
                         }
                     },
                 )
-            }
-
-            if (!isConnected || !avatarDrawing || avatarFailed) {
+            } else {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -145,10 +149,10 @@ fun MagaAvatarPanel(
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = when {
-                            avatarFailed -> "Avatar unavailable right now. Voice still works normally."
-                            isConnected -> "Loading live avatar..."
-                            else -> "Tap Talk below to start live lip-sync with $displayName."
+                        text = if (avatarFailed) {
+                            "Avatar unavailable right now. Voice still works normally."
+                        } else {
+                            "Tap Talk below to start live lip-sync with $displayName."
                         },
                         fontSize = 13.sp,
                         color = SakhiePalette.Ink.copy(alpha = 0.7f),
