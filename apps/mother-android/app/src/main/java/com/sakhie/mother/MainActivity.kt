@@ -169,6 +169,19 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                // Continuously sync son-managed reminders so new/updated reminders
+                // automatically schedule local AlarmManager voice alerts without switching tabs.
+                LaunchedEffect(motherId.value, motherToken.value) {
+                    val mid = motherId.value
+                    val tok = motherToken.value
+                    if (!mid.isNullOrBlank() && !tok.isNullOrBlank()) {
+                        while (true) {
+                            refreshReminders(mid, tok, reminders)
+                            delay(12_000)
+                        }
+                    }
+                }
+
                 val greeting = timeGreeting(motherName.value)
                 val who = caregiverName.value ?: "your family"
 
