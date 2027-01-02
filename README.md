@@ -159,21 +159,6 @@ flowchart LR
 - **Android action & reminder reliability**: allowlisted `AndroidActionGateway`, direct YouTube playback + stop, floating side bubble (`FloatingBubbleService`), `SakhieQuickSettingsTile`, `ReminderScheduler` (fires overdue undelivered reminders promptly), and `ReminderAlarmReceiver` (`goAsync()` + strong `TextToSpeech` reference localized to `kn-IN` / `hi-IN` / `en-IN`).
 - **Passwordless QR pairing & per-session token forwarding**: scanning the family dashboard QR gives Maa's phone a scoped `mother_token` and `api_base_url`. Every `POST /api/v1/voice/start` forwards `Authorization: Bearer <token>` into `init.sakhie_token` so the cloud Brain authenticates automatically per session with zero manual env-var copying.
 
-### One turn, step by step
-
-**Real example from the app:** Maa taps **Talk** (with **Kannada** selected) and says: *"I want to go to ISKCON temple."*
-
-1. **Android SDK (`MainActivity.kt`)** sends `POST /api/v1/voice/start` with `Authorization: Bearer <mother_token>` and `preferred_language: "kn-IN"`.
-2. **FastAPI (`main.py`)** creates the Voqalize session with `tts.language="kn-IN"`, `tts.voice="aurivox-1/rohan"`, `stt.languageTag="kn-IN"`, and passes `init.sakhie_token` to the Brain over the authenticated `/brain` WebSocket.
-3. **Voqalize Runtime (`audira-multi`)** transcribes her utterance (even phonetic STT variants like `"iskan"` or `"ಇಸ್ಕಾನ್"` match `KNOWN_TEMPLES` in `travel_router.py`).
-4. **Sakhie Brain (`brain.py` + `llm_router.py`)** emits `SpeechStart()`, calls Groq to classify `travel.temple_request`, and calls `POST /api/v1/travel/start` on FastAPI.
-5. **FastAPI (`travel_router.py` + `actions_router.py`)** resolves *ISKCON Temple, Rajajinagar*, builds an official Uber deep link, logs `travel.requested` + `action.travel.open_uber` into `activity_events`, publishes SSE to the family dashboard, and queues the `travel.open_uber` action.
-6. **Android Action Gateway** launches Uber with destination prefilled and displays the floating Sakhie bubble so Maa can return with one tap.
-7. **Voqalize TTS (`aurivox-1/rohan`)** streams back the localized Kannada prompt from `travel_phrase("opening_uber_check_fare", "kn-IN")`: asking her to check the auto fare shown in Uber and tell Sakhie when she sees it.
-8. **Exact fare readback & honesty**: when she says the fare (e.g. `"240 rupees"`), `extract_explicit_fare_inr()` locks onto the exact integer she spoke — never an LLM guess — records it with `source="user_reported"`, and asks in Kannada whether she wants to continue. `finally:` guarantees `SpeechEnd()` and saves both turns into `conversation_turns`.
-
-> **What Voqalize does *not* do in Sakhie:** Voqalize does not inspect notifications, read SMS inboxes, launch Android apps, control YouTube/Uber, execute UPI transactions, or dial PSTN phone numbers. Android executes validated actions; FastAPI enforces consent, authorization, and safety boundaries.
-
 ---
 
 ## Sakhie Everywhere
