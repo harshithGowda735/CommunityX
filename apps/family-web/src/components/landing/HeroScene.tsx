@@ -1,109 +1,163 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
-  Bell,
   CheckCircle2,
   Mic,
-  ShieldAlert,
+  Play,
   ShieldCheck,
   Sparkles,
+  Square,
   Volume2,
 } from "lucide-react";
 
-type HeroStateKey = "idle" | "listening" | "speaking" | "reminder" | "safety";
-
-const HERO_STATES: {
-  key: HeroStateKey;
+type DemoScene = {
+  id: string;
   label: string;
-  phoneBadge: string;
-  phoneTitle: string;
-  phoneLine: string;
-  phoneSub: string;
+  maaText: string;
+  workingText: string;
+  sakhieText: string;
   dashTitle: string;
   dashPill: string;
   dashBody: string;
-}[] = [
+  footerSub: string;
+};
+
+const DEMO_SCENES: DemoScene[] = [
   {
-    key: "listening",
-    label: "Listening",
-    phoneBadge: "LISTENING",
-    phoneTitle: "नमस्ते, माँ",
-    phoneLine: "“Beta, play a Hanuman bhajan”",
-    phoneSub: "Speaking naturally · EN · KN · HI",
-    dashTitle: "Active session",
-    dashPill: "Live",
-    dashBody: "Maa opened Sakhie to listen to a bhajan.",
-  },
-  {
-    key: "speaking",
-    label: "Speaking",
-    phoneBadge: "SPEAKING",
-    phoneTitle: "Sakhie",
-    phoneLine: "“Opening Hanuman bhajan for you, Maa.”",
-    phoneSub: "Warm Indian voice · aurivox-1/rohan",
-    dashTitle: "Shared moment",
-    dashPill: "Consented",
-    dashBody: "“The tulsi has new leaves.”",
-  },
-  {
-    key: "reminder",
-    label: "Reminder",
-    phoneBadge: "REMINDER",
-    phoneTitle: "Morning tablet",
-    phoneLine: "“Have you taken it, Maa?”",
-    phoneSub: "Scheduled by family · Not auto-marked done",
-    dashTitle: "Morning tablet",
+    id: "medicine",
+    label: "Medicine",
+    maaText: "“Maga, should I take my morning medicine now?”",
+    workingText: "Checking confirmed reminder…",
+    sakhieText: "“Yes Maa, your reminder says to take it before food.”",
+    dashTitle: "Morning medicine",
     dashPill: "Acknowledged",
-    dashBody: "Maa responded verbally: “Yes, I took it.”",
+    dashBody: "Before-food reminder spoken aloud and acknowledged by Maa.",
+    footerSub: "Prescription-confirmed · Never guesses dosage",
   },
   {
-    key: "safety",
+    id: "bhajan",
+    label: "Bhajan",
+    maaText: "“Beta, play a Hanuman bhajan for me.”",
+    workingText: "Opening YouTube playback…",
+    sakhieText: "“Playing Hanuman bhajan for you now, Maa.”",
+    dashTitle: "Voice action",
+    dashPill: "Active",
+    dashBody: "Maa asked for a Hanuman bhajan. Opened on YouTube.",
+    footerSub: "Natural speech · EN · KN · HI",
+  },
+  {
+    id: "temple",
+    label: "Temple ride",
+    maaText: "“I want to go to ISKCON temple.”",
+    workingText: "Opening Uber with destination…",
+    sakhieText: "“Opening Uber, Maa. Tell me the auto fare you see.”",
+    dashTitle: "Temple travel",
+    dashPill: "In Uber",
+    dashBody: "ISKCON Temple prefilled. Waiting for Maa to report the fare.",
+    footerSub: "User-reported fare · Never auto-books",
+  },
+  {
+    id: "safety",
     label: "Safety check",
-    phoneBadge: "WARNING",
-    phoneTitle: "Suspicious APK",
-    phoneLine: "“Wait Maa, please don't open this file.”",
-    phoneSub: "OTP & numbers redacted on-device",
+    maaText: "“Someone sent a bank KYC link. Should I open it?”",
+    workingText: "Running deterministic safety check…",
+    sakhieText: "“Wait Maa, please don't open it or share any OTP.”",
     dashTitle: "Safety Centre",
-    dashPill: "Needs review",
-    dashBody: "Simulated warning · Family follow-up ready.",
-  },
-  {
-    key: "idle",
-    label: "Idle",
-    phoneBadge: "READY",
-    phoneTitle: "नमस्ते, माँ",
-    phoneLine: "“The tulsi has new leaves.”",
-    phoneSub: "One warm tap whenever she wants to talk",
-    dashTitle: "Next call idea",
-    dashPill: "Ready",
-    dashBody: "Start with: “Maa, tell me about the tulsi.”",
+    dashPill: "Warned",
+    dashBody: "Suspicious link flagged. OTP digits redacted on device.",
+    footerSub: "On-device redaction · Zero SMS scraping",
   },
 ];
 
-export function HeroScene() {
-  const [index, setIndex] = useState(0);
-  const bars = [12, 22, 30, 18, 28, 16, 24, 12];
+type TurnPhase = "maa" | "working" | "sakhie";
 
-  useEffect(() => {
-    const id = setInterval(() => {
-      setIndex((i) => (i + 1) % HERO_STATES.length);
-    }, 5000);
-    return () => clearInterval(id);
+export function HeroScene() {
+  const [sceneIdx, setSceneIdx] = useState(0);
+  const [phase, setPhase] = useState<TurnPhase>("maa");
+  const [isSpeakingDemo, setIsSpeakingDemo] = useState(false);
+
+  const scene = DEMO_SCENES[sceneIdx];
+  const bars = [10, 20, 28, 16, 26, 14, 22, 12];
+
+  const stopSpeech = useCallback(() => {
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+    }
+    setIsSpeakingDemo(false);
   }, []);
 
-  const current = HERO_STATES[index];
+  // Auto-cycle through Maa speaks -> Sakhie works -> Sakhie replies
+  useEffect(() => {
+    if (isSpeakingDemo) return;
+    const delay = phase === "working" ? 1500 : 2800;
+    const timer = setTimeout(() => {
+      if (phase === "maa") {
+        setPhase("working");
+      } else if (phase === "working") {
+        setPhase("sakhie");
+      } else {
+        setPhase("maa");
+        setSceneIdx((i) => (i + 1) % DEMO_SCENES.length);
+      }
+    }, delay);
+    return () => clearTimeout(timer);
+  }, [phase, isSpeakingDemo]);
+
+  useEffect(() => {
+    return () => stopSpeech();
+  }, [stopSpeech]);
+
+  const playVoiceDemo = () => {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+    if (isSpeakingDemo) {
+      stopSpeech();
+      return;
+    }
+
+    stopSpeech();
+    setIsSpeakingDemo(true);
+    setPhase("maa");
+
+    const maaUtterance = new SpeechSynthesisUtterance(
+      scene.maaText.replaceAll("“", "").replaceAll("”", "")
+    );
+    maaUtterance.lang = "en-IN";
+    maaUtterance.rate = 0.94;
+    maaUtterance.pitch = 0.92;
+
+    const sakhieUtterance = new SpeechSynthesisUtterance(
+      scene.sakhieText.replaceAll("“", "").replaceAll("”", "")
+    );
+    sakhieUtterance.lang = "en-IN";
+    sakhieUtterance.rate = 0.98;
+    sakhieUtterance.pitch = 1.05;
+
+    maaUtterance.onend = () => {
+      setPhase("working");
+      setTimeout(() => {
+        setPhase("sakhie");
+        window.speechSynthesis.speak(sakhieUtterance);
+      }, 650);
+    };
+    sakhieUtterance.onend = () => setIsSpeakingDemo(false);
+    sakhieUtterance.onerror = () => setIsSpeakingDemo(false);
+    maaUtterance.onerror = () => setIsSpeakingDemo(false);
+
+    window.speechSynthesis.speak(maaUtterance);
+  };
 
   return (
     <div className="space-y-5">
-      {/* Free-style, unboxed side-by-side devices */}
+      {/* Side-by-side Maa's Phone & Family Dashboard Laptop */}
       <div className="relative flex flex-col items-center justify-center gap-6 sm:flex-row sm:items-end sm:gap-5">
-        {/* LEFT: Maa's Mobile */}
-        <div className="relative z-10 w-[196px] shrink-0 rounded-[28px] border-[3px] border-[#19231B] bg-[#F7F6F0] p-2.5 shadow-[0_22px_50px_rgba(25,35,27,0.14)]">
+        {/* LEFT: Maa's Mobile showing live Maa -> Working -> Sakhie conversation */}
+        <div className="relative z-10 w-[208px] shrink-0 rounded-[28px] border-[3px] border-[#19231B] bg-[#F7F6F0] p-2.5 shadow-[0_22px_50px_rgba(25,35,27,0.14)]">
           <div className="mx-auto mb-2 h-1 w-10 rounded-full bg-[#19231B]/20" />
-          <div className="flex h-[272px] flex-col items-center justify-between rounded-[20px] border border-[#E5E6DC] bg-white px-3 py-4 text-center">
-            <div className="flex w-full items-center justify-between">
+          <div className="flex h-[292px] flex-col justify-between rounded-[20px] border border-[#E5E6DC] bg-white p-3">
+            {/* Phone Header */}
+            <div className="flex items-center justify-between">
               <span className="font-pixel text-[11px] font-semibold text-[#2F6B22]">
                 Sakhie
               </span>
@@ -112,80 +166,123 @@ export function HeroScene() {
               </span>
             </div>
 
-            <AnimatePresence mode="wait">
-              <motion.div
-                key={current.key}
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -8 }}
-                transition={{ duration: 0.35 }}
-                className="flex flex-col items-center"
+            {/* Active Voice Orb + Waveform */}
+            <div className="flex flex-col items-center text-center">
+              <div
+                className={`relative grid size-14 place-items-center rounded-full ${
+                  phase === "maa"
+                    ? "bg-[#EAF2E4]"
+                    : phase === "working"
+                    ? "bg-[#FDF8EC]"
+                    : "bg-[#EAF2E4]"
+                }`}
               >
-                <p className="font-display text-sm font-medium text-[#19231B]">
-                  {current.phoneTitle}
-                </p>
+                <motion.div
+                  animate={{ scale: [1, 1.24, 1], opacity: [0.55, 0.1, 0.55] }}
+                  transition={{ duration: 1.9, repeat: Infinity, ease: "easeInOut" }}
+                  className={`absolute inset-0 rounded-full ${
+                    phase === "working" ? "bg-[#D9A441]/45" : "bg-[#7AC142]/45"
+                  }`}
+                />
                 <div
-                  className={`relative mt-2.5 grid size-16 place-items-center rounded-full ${
-                    current.key === "safety" ? "bg-[#FDF8EC]" : "bg-[#EAF2E4]"
+                  className={`relative grid size-10 place-items-center rounded-full text-white ${
+                    phase === "working" ? "bg-[#B88324]" : "bg-[#2F6B22]"
                   }`}
                 >
-                  <motion.div
-                    animate={{ scale: [1, 1.25, 1], opacity: [0.55, 0.12, 0.55] }}
-                    transition={{ duration: 2.2, repeat: Infinity, ease: "easeInOut" }}
-                    className={`absolute inset-0 rounded-full ${
-                      current.key === "safety" ? "bg-[#D9A441]/45" : "bg-[#7AC142]/45"
+                  {phase === "sakhie" ? (
+                    <Volume2 size={18} />
+                  ) : phase === "working" ? (
+                    <Sparkles size={17} />
+                  ) : (
+                    <Mic size={18} />
+                  )}
+                </div>
+              </div>
+
+              <div className="mt-2 flex h-5 items-center gap-0.5">
+                {bars.map((h, i) => (
+                  <motion.span
+                    key={i}
+                    animate={{
+                      height:
+                        phase === "working"
+                          ? [4, 9, 4]
+                          : [Math.max(4, h * 0.25), h * 0.65, Math.max(4, h * 0.25)],
+                    }}
+                    transition={{
+                      duration: phase === "working" ? 0.8 : 0.95,
+                      repeat: Infinity,
+                      delay: i * 0.08,
+                    }}
+                    className={`w-1 rounded-full ${
+                      phase === "working" ? "bg-[#B88324]" : "bg-[#2F6B22]"
                     }`}
                   />
-                  <div
-                    className={`relative grid size-11 place-items-center rounded-full text-white ${
-                      current.key === "safety" ? "bg-[#B88324]" : "bg-[#2F6B22]"
+                ))}
+              </div>
+              <p className="mt-1 font-pixel text-[9px] uppercase tracking-wider text-[#2F6B22]">
+                {phase === "maa"
+                  ? "Maa speaking"
+                  : phase === "working"
+                  ? "Sakhie working"
+                  : "Sakhie replying"}
+              </p>
+            </div>
+
+            {/* Live Back-and-Forth Chat Bubbles */}
+            <div className="space-y-1.5 text-left">
+              <div
+                className={`rounded-xl px-2.5 py-1.5 text-[10px] leading-snug transition ${
+                  phase === "maa"
+                    ? "border border-[#7AC142] bg-[#EAF2E4] font-medium text-[#19231B]"
+                    : "bg-[#F7F6F0] text-[#687267]"
+                }`}
+              >
+                <span className="block text-[8px] font-semibold uppercase tracking-wide text-[#2F6B22]">
+                  Maa
+                </span>
+                {scene.maaText}
+              </div>
+
+              <AnimatePresence mode="wait">
+                {phase === "working" ? (
+                  <motion.div
+                    key="working"
+                    initial={{ opacity: 0, y: 4 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -4 }}
+                    className="rounded-xl border border-[#D9A441]/60 bg-[#FDF8EC] px-2.5 py-1.5 text-[10px] font-medium text-[#8C6115]"
+                  >
+                    {scene.workingText}
+                  </motion.div>
+                ) : (
+                  <motion.div
+                    key="reply"
+                    initial={{ opacity: 0, y: 4 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -4 }}
+                    className={`rounded-xl px-2.5 py-1.5 text-[10px] leading-snug transition ${
+                      phase === "sakhie"
+                        ? "border border-[#2F6B22] bg-[#2F6B22] font-medium text-white"
+                        : "bg-[#F7F6F0] text-[#687267]"
                     }`}
                   >
-                    {current.key === "safety" ? (
-                      <ShieldAlert size={19} />
-                    ) : current.key === "speaking" ? (
-                      <Volume2 size={19} />
-                    ) : current.key === "reminder" ? (
-                      <Bell size={19} />
-                    ) : (
-                      <Mic size={19} />
-                    )}
-                  </div>
-                </div>
-                <div className="mt-2.5 flex h-5 items-center gap-0.5">
-                  {bars.map((h, i) => (
-                    <motion.span
-                      key={i}
-                      animate={{
-                        height:
-                          current.key === "idle"
-                            ? 5
-                            : [Math.max(4, h * 0.25), h * 0.6, Math.max(4, h * 0.25)],
-                      }}
-                      transition={{
-                        duration: 1.0,
-                        repeat: current.key === "idle" ? 0 : Infinity,
-                        delay: i * 0.08,
-                      }}
-                      className={`w-1 rounded-full ${
-                        current.key === "safety" ? "bg-[#B88324]" : "bg-[#2F6B22]"
+                    <span
+                      className={`block text-[8px] font-semibold uppercase tracking-wide ${
+                        phase === "sakhie" ? "text-[#EAF2E4]" : "text-[#687267]"
                       }`}
-                    />
-                  ))}
-                </div>
-                <p className="mt-1 font-pixel text-[9px] tracking-wider text-[#2F6B22]">
-                  {current.phoneBadge}
-                </p>
-              </motion.div>
-            </AnimatePresence>
-
-            <div className="w-full rounded-xl bg-[#EAF2E4] px-2.5 py-2 text-[10px] font-medium leading-tight text-[#2F6B22]">
-              {current.phoneLine}
+                    >
+                      Sakhie
+                    </span>
+                    {scene.sakhieText}
+                  </motion.div>
+                )}
+              </AnimatePresence>
             </div>
           </div>
         </div>
 
-        {/* Travelling subtle connection pulse */}
+        {/* Travelling pulse between devices */}
         <motion.div
           animate={{ x: [-4, 4, -4] }}
           transition={{ duration: 2.6, repeat: Infinity, ease: "easeInOut" }}
@@ -222,7 +319,7 @@ export function HeroScene() {
               <div className="space-y-2.5">
                 <AnimatePresence mode="wait">
                   <motion.div
-                    key={current.key}
+                    key={scene.id}
                     initial={{ opacity: 0, y: 6 }}
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0, y: -6 }}
@@ -231,15 +328,15 @@ export function HeroScene() {
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-semibold text-[#19231B]">
-                        {current.dashTitle}
+                        {scene.dashTitle}
                       </span>
                       <span className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-0.5 text-[10px] font-semibold text-[#2F6B22]">
                         <CheckCircle2 size={10} />
-                        {current.dashPill}
+                        {scene.dashPill}
                       </span>
                     </div>
                     <p className="mt-1.5 text-[11px] leading-snug text-[#574A31]">
-                      {current.dashBody}
+                      {scene.dashBody}
                     </p>
                   </motion.div>
                 </AnimatePresence>
@@ -252,7 +349,7 @@ export function HeroScene() {
                     </span>
                     <span className="text-[10px] font-medium text-[#2F6B22]">Active</span>
                   </div>
-                  <p className="mt-1 text-[10px] text-[#687267]">{current.phoneSub}</p>
+                  <p className="mt-1 text-[10px] text-[#687267]">{scene.footerSub}</p>
                 </div>
 
                 <div className="rounded-xl border border-[#E5E6DC] bg-white p-3">
@@ -268,18 +365,32 @@ export function HeroScene() {
         </div>
       </div>
 
-      {/* Clean state pills below the unboxed devices */}
+      {/* Controls: Hear voice demo + Scene switcher */}
       <div className="flex flex-wrap items-center justify-center gap-2 sm:justify-end">
-        <span className="mr-1 text-[10px] font-medium uppercase tracking-[0.12em] text-[#687267]">
-          Illustrative · 5s auto
-        </span>
-        {HERO_STATES.map((st, idx) => (
+        <button
+          type="button"
+          onClick={playVoiceDemo}
+          className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
+            isSpeakingDemo
+              ? "bg-[#19231B] text-white"
+              : "bg-[#2F6B22] text-white hover:bg-[#25551B]"
+          }`}
+        >
+          {isSpeakingDemo ? <Square size={11} /> : <Play size={11} />}
+          {isSpeakingDemo ? "Stop voice" : "Hear voice demo"}
+        </button>
+
+        {DEMO_SCENES.map((st, idx) => (
           <button
-            key={st.key}
+            key={st.id}
             type="button"
-            onClick={() => setIndex(idx)}
+            onClick={() => {
+              stopSpeech();
+              setSceneIdx(idx);
+              setPhase("maa");
+            }}
             className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
-              index === idx
+              sceneIdx === idx
                 ? "bg-[#7AC142] text-[#19231B] shadow-sm"
                 : "border border-[#E5E6DC] bg-white text-[#687267] hover:border-[#7AC142] hover:text-[#19231B]"
             }`}
