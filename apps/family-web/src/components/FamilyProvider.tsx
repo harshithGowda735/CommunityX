@@ -44,6 +44,17 @@ type FamilyContextValue = {
 
 const FamilyContext = createContext<FamilyContextValue | null>(null);
 const TOKEN_KEY = "sakhie_auth_token";
+const ACTIVE_MOTHER_KEY = "sakhie_active_mother_id";
+
+function pickMostRecentAccepted(fams: FamilyRelationship[]): FamilyRelationship | undefined {
+  return [...fams]
+    .filter((r) => r.status === "accepted")
+    .sort((a, b) => {
+      const ta = a.mother_last_active_at ? new Date(a.mother_last_active_at).getTime() : 0;
+      const tb = b.mother_last_active_at ? new Date(b.mother_last_active_at).getTime() : 0;
+      return tb - ta;
+    })[0];
+}
 
 export function FamilyProvider({ children }: { children: React.ReactNode }) {
   const [token, setToken] = useState<string | null>(null);
@@ -63,8 +74,14 @@ export function FamilyProvider({ children }: { children: React.ReactNode }) {
     if (me.role === "mother") {
       setActiveMotherId(me.id);
     } else {
-      const accepted = fams.find((r) => r.status === "accepted");
-      setActiveMotherId((prev) => prev || accepted?.mother_id || null);
+      const acceptedList = fams.filter((r) => r.status === "accepted");
+      const savedId = typeof window !== "undefined" ? window.localStorage.getItem(ACTIVE_MOTHER_KEY) : null;
+      const savedValid = savedId && acceptedList.some((r) => r.mother_id === savedId);
+      const best = savedValid ? savedId : pickMostRecentAccepted(fams)?.mother_id || null;
+      setActiveMotherId(best);
+      if (typeof window !== "undefined" && best) {
+        window.localStorage.setItem(ACTIVE_MOTHER_KEY, best);
+      }
     }
     setLastUpdated(new Date().toISOString());
   }, []);
@@ -93,8 +110,16 @@ export function FamilyProvider({ children }: { children: React.ReactNode }) {
     const fams = await apiFetch<FamilyRelationship[]>("/api/v1/families", {}, token);
     setRelationships(fams);
     if (user && (user.role === "son" || user.role === "daughter")) {
-      const accepted = fams.find((r) => r.status === "accepted");
-      setActiveMotherId((prev) => prev || accepted?.mother_id || null);
+      const acceptedList = fams.filter((r) => r.status === "accepted");
+      setActiveMotherId((prev) => {
+        if (prev && acceptedList.some((r) => r.mother_id === prev)) return prev;
+        const best = pickMostRecentAccepted(fams)?.mother_id || null;
+        if (typeof window !== "undefined") {
+          if (best) window.localStorage.setItem(ACTIVE_MOTHER_KEY, best);
+          else window.localStorage.removeItem(ACTIVE_MOTHER_KEY);
+        }
+        return best;
+      });
     }
     setLastUpdated(new Date().toISOString());
   }, [token, user]);
@@ -160,6 +185,13 @@ export function FamilyProvider({ children }: { children: React.ReactNode }) {
     },
     [token]
   );
+
+  const handleSetActiveMotherId = useCallback((id: string) => {
+    setActiveMotherId(id);
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem(ACTIVE_MOTHER_KEY, id);
+    }
+  }, []);
 
   const logout = useCallback(async () => {
     if (token) {
@@ -252,7 +284,7 @@ export function FamilyProvider({ children }: { children: React.ReactNode }) {
         activeMotherId,
         activeMotherName,
         activeMotherTimezone,
-        setActiveMotherId,
+        setActiveMotherId: handleSetActiveMotherId,
         liveStatus,
         lastEventTick,
         lastUpdated,

@@ -148,12 +148,14 @@ export default function ConnectionPage() {
 
       <div className="space-y-3">
         <h2 className="text-lg font-semibold text-[#27372f]">Connected family relationships</h2>
-        {relationships.length === 0 ? (
+        {relationships.filter((r) => r.status !== "revoked").length === 0 ? (
           <div className="rounded-2xl border border-dashed border-[#cfc7b4] bg-[#fffdf8] p-8 text-center text-[#657067]">
             No paired phones yet. Generate a QR code above to connect your mother&apos;s Android phone.
           </div>
         ) : (
-          relationships.map((rel) => (
+          relationships
+            .filter((r) => r.status !== "revoked")
+            .map((rel) => (
             <article
               key={rel.id}
               className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#e4dccb] bg-[#fffdf8] p-5"
@@ -175,17 +177,26 @@ export default function ConnectionPage() {
               </div>
               <div className="flex gap-2">
                 {isCaregiver && rel.status === "accepted" && (
-                  <button
-                    type="button"
-                    onClick={() => setActiveMotherId(rel.mother_id)}
-                    className={`rounded-full px-4 py-1.5 text-xs font-semibold ${
-                      activeMotherId === rel.mother_id
-                        ? "bg-[#315746] text-white"
-                        : "border border-[#d6ccb8] text-[#315746]"
-                    }`}
-                  >
-                    {activeMotherId === rel.mother_id ? "Active" : "Select"}
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setActiveMotherId(rel.mother_id)}
+                      className={`rounded-full px-4 py-1.5 text-xs font-semibold ${
+                        activeMotherId === rel.mother_id
+                          ? "bg-[#315746] text-white"
+                          : "border border-[#d6ccb8] text-[#315746]"
+                      }`}
+                    >
+                      {activeMotherId === rel.mother_id ? "Active" : "Select"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => respondPairing(rel.id, "revoke")}
+                      className="rounded-full bg-[#fbe9e7] px-3 py-1.5 text-xs font-semibold text-[#9c2f24]"
+                    >
+                      Remove
+                    </button>
+                  </>
                 )}
                 {user?.role === "mother" && rel.status === "pending" && (
                   <button

@@ -684,8 +684,8 @@ def revoke_pairing(
     rel = db.get(FamilyRelationship, relationship_id)
     if rel is None:
         raise HTTPException(status_code=404, detail="Pairing request not found.")
-    if user.role != "mother" or rel.mother_id != user.id:
-        raise HTTPException(status_code=403, detail="Only the mother account may revoke pairing.")
+    if not ((user.role == "mother" and rel.mother_id == user.id) or (user.role in CAREGIVER_ROLES and rel.family_id == user.id)):
+        raise HTTPException(status_code=403, detail="Only the paired mother or caregiver may remove this pairing.")
     rel.status = "revoked"
     record_audit(
         db,
@@ -696,7 +696,7 @@ def revoke_pairing(
     )
     db.commit()
     db.refresh(rel)
-    hub.publish(str(user.id), "family.pairing_revoked", {"relationship_id": str(rel.id)})
+    hub.publish(str(rel.mother_id), "family.pairing_revoked", {"relationship_id": str(rel.id)})
     return _relationship_out(db, rel)
 
 
