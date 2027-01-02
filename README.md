@@ -104,37 +104,75 @@ According to **HelpAge India's 2024 survey** of **5,169 older people across 20 T
 
 ---
 
-## The voice engine behind the relationship: Voqalize
+## Voice engine, powered by Voqalize
 
-Sakhie treats Voqalize as the **real-time voice runtime**, not just a speech-to-text or text-to-speech wrapper — while keeping reasoning, authorization, business logic, and Android device control cleanly separated in our own services.
+### She just speaks. Everything else disappears.
 
-### Architecture
+One tap, one warm voice, in Kannada, Hindi, or English — **Voqalize** carries every syllable in real time over WebRTC while **Sakhie's own Brain** thinks, protects, remembers, and moves across her phone with her explicit consent.
+
+### From her voice to the spoken reply
 
 ```mermaid
-flowchart TD
-    M["Maa speaks (EN / KN / HI / Kanglish / Hinglish)"] --> A["Android App — Voqalize Android SDK (0.1.0-beta.1)"]
-    A -->|"WebRTC voice session"| V["Voqalize Runtime"]
-    V <-->|"Agents SDK / Cortex (0.18.0)"| B["Sakhie Self-Hosted Brain (Python, v0.8.0)"]
-    B -->|"Multilingual intent routing"| L["Groq LLM (openai/gpt-oss-20b)"]
-    B -->|"Validated API calls"| F["FastAPI Backend (Auth, Consent, Policy, SSE)"]
-    F --> P[("PostgreSQL 16 + Redis 7")]
-    F -->|"Pending allowlisted actions"| G["Android Action Gateway"]
-    G --> D["Intents / Media Keys / Floating Bubble / Opt-in Accessibility"]
-    F -.->|"SSE live updates"| W["Family Dashboard (Next.js 16)"]
-    B -->|"Streaming SpeechChunk / Ack / Idle"| V
-    V --> A
+flowchart LR
+    M["1. Maa speaks\n(EN · KN · HI)"] --> A["2. Android SDK\nVoqalize 0.1.0-beta.1"]
+    A --> W["3. WebRTC Session\nVoqalize Media & Signaling"]
+    W --> S["4. Speech to Text\naudira-multi · Voqalize"]
+    S --> B["5. Sakhie Brain + Groq\nPython · SDK 0.18.0"]
+    B --> G["6. Safety & Consent\nRules · Confirm · Redact"]
+    G --> T["7. Action / API\nFastAPI · Android Gateway"]
+    T --> V["8. Text to Speech\naurivox-1/rohan · Voqalize"]
+    V --> R["9. Maa hears reply\nStreamed Audio"]
+
+    classDef voqalize fill:#EAF2E4,stroke:#2F6B22,stroke-width:2px,color:#19231B;
+    classDef sakhie fill:#FDF8EC,stroke:#D9A441,stroke-width:2px,color:#19231B;
+    classDef user fill:#FFFFFF,stroke:#19231B,stroke-width:2px,color:#19231B;
+
+    class M,R user;
+    class A,W,S,V voqalize;
+    class B,G,T sakhie;
 ```
 
-### Clear separation of responsibilities
+> **Colour key:** <span style="color:#2F6B22">**Green nodes**</span> are powered by **Voqalize** (SDK, WebRTC, STT, TTS). <span style="color:#B88324">**Honey nodes**</span> are **Sakhie's own Brain, guardrails, backend, and Android Action Gateway**.
 
-| Layer | Technology & Version | Exact Responsibility in Sakhie |
-|---|---|---|
-| **Voqalize Runtime** | `com.voqalize:voqalize-android:0.1.0-beta.1` + `voqalize-agent-sdk==0.18.0` | WebRTC real-time voice transport, `audira-multi` STT (`en-IN`, `kn`, `hi`, `patience=7`), `aurivox-1/rohan` TTS, `AckConfig(enabled=True)`, `IdleConfig(timeout_ms=15000)`, turn-taking, and streaming `SpeechStart`/`SpeechChunk`/`SpeechEnd` frames. |
-| **Sakhie Self-Hosted Brain** | Python 3.12 (`services/agent-brain`, v`0.8.0`) | Owns conversation logic: connects to Voqalize Cortex (`wss://...`), runs `on_session_start`, `greet`, `on_user_message`, `on_user_idle`, `on_finalize`, `on_session_end`, and `on_error`; routes multilingual intents through Groq (`openai/gpt-oss-20b`); retrieves confirmed memories, due reminders, active travel state, and active safety incidents; streams urgent scam warnings chunk-by-chunk. |
-| **Android Action Gateway** | Kotlin + Jetpack Compose (`minSdk 26`, `targetSdk 36`) | Executes only explicitly allowlisted device operations (`app.open`, `app.return_to_sakhie`, `music.*`, `media.*`, `travel.open_uber`, opt-in `accessibility.*`), manages `FloatingBubbleService`, `SakhieQuickSettingsTile`, opt-in `SakhieNotificationListener`, and `AlarmManager` reminder scheduling. |
-| **FastAPI Backend** | FastAPI `0.115.6`, SQLAlchemy `2.0.36`, Alembic `1.14.0`, PostgreSQL 16, Redis 7 | Enforces authentication, family-relationship authorization, mother-owned consent, deterministic scam-risk floor, action allowlists & financial-app `403` blocks, reminder state machine, manual Uber fare provenance, calling escalation guardrails, audit logging, and SSE live updates. |
+### Stage-by-stage ownership
 
-> **What Voqalize does *not* do in Sakhie:** Voqalize does not inspect notifications, read SMS inboxes, launch Android apps, control YouTube/Uber, execute UPI transactions, or dial PSTN phone numbers. Android supplies permitted context and executes validated actions; FastAPI enforces consent, authorization, and safety boundaries.
+| Stage | What happens | Who handles it | File in our repo |
+|---|---|---|---|
+| **1. Maa speaks** | Audio capture starts **only** on an explicit tap (main Talk button or Quick Settings tile) — never always-listening | Sakhie (Android) | `apps/mother-android/app/src/main/java/com/sakhie/mother/MainActivity.kt` |
+| **2. Android SDK** | `VoqalizeClient` captures mic audio, manages mute/connect/disconnect, and attaches `preferred_language` | **Voqalize** | `apps/mother-android/app/src/main/java/com/sakhie/mother/MainActivity.kt` |
+| **3. WebRTC session** | Carries live two-way audio with barge-in interruption and low-jitter cellular UDP | **Voqalize** | `services/api/main.py` (`POST /api/v1/voice/start`) |
+| **4. Speech to text** | `audira-multi` transcribes English, Kannada, Hindi, and mixed speech (`patience=7`) | **Voqalize** | `services/agent-brain/brain.py` (`SttConfig`) |
+| **5. Brain + LLM** | Self-hosted `SakhieBrain` (`voqalize-agent-sdk 0.18.0`) loads reminders, memory, travel, and safety state; Groq `openai/gpt-oss-20b` routes intent | **Sakhie** | `services/agent-brain/brain.py`, `services/agent-brain/llm_router.py` |
+| **6. Safety & "yes"** | Deterministic dosage, scam, and OTP-redaction rules run **before** the LLM; consequential actions wait for explicit confirmation | **Sakhie** | `services/agent-brain/brain.py`, `services/api/safety_engine.py`, `services/api/security.py` |
+| **7. Action / API** | FastAPI validates auth & consent, logs `activity_events` + SSE updates; Android Action Gateway runs allowlisted phone actions | **Sakhie** | `services/api/actions_router.py`, `services/api/travel_router.py`, `apps/mother-android/.../actions/AndroidActionGateway.kt` |
+| **8. Text to speech** | `aurivox-1/rohan` streams spoken audio in Maa's chosen language inside `SpeechStart` → `SpeechChunk` → guaranteed `SpeechEnd` (`try/finally`) | **Voqalize** | `services/agent-brain/brain.py` (`TtsConfig`) |
+| **9. Maa hears reply** | Calm, natural answer plays back immediately; turns persist to `conversation_turns` and stream live to the family dashboard | Sakhie + **Voqalize** | `services/api/gate2_router.py`, `apps/family-web/src/app/dashboard/chats/page.tsx` |
+
+### What we engineered
+
+- **Structured multilingual tool routing (`llm_router.py` + `intents.py`)**: turns natural English, Kannada, Hindi, Kanglish, and Hinglish into validated actions (`music.play`, `music.stop`, `app.open`, `app.return_to_sakhie`, `travel.*`, `safety.*`, `memory.*`, `reminder.*`, `medication.*`) — never letting an LLM run arbitrary device commands.
+- **Deterministic safety checks first**:
+  - *Medication safety*: dosage queries and medication mistakes bypass Groq completely so the LLM can never invent tablet counts; missing, unconfirmed, conflicting, or ambiguous prescriptions refuse safely and point Maa to her doctor or pharmacist.
+  - *Scam protection*: opt-in `NotificationListenerService` redacts OTP/account numbers on device before sending anything to the backend; follow-up voice questions track answers against a structured incident.
+  - *Hard financial boundary*: PhonePe and Google Pay can be opened, never automated — backend `403` blocks + Android denylist forbid automated payments, PINs, or OTP entry.
+- **Production Brain lifecycle (`server.py` + `brain.py`)**: authenticated inbound `/brain` WebSocket (`allow_unverified=False` in production), duplicate-session `1013` protection, `AckConfig(enabled=True)`, `IdleConfig(timeout_ms=45000)`, Redis-backed `SessionStateStore`, structured non-secret JSON logs, and `/health/live`, `/health/ready`, `/health/providers`.
+- **Android action & reminder reliability**: allowlisted `AndroidActionGateway`, direct YouTube playback + stop, floating side bubble (`FloatingBubbleService`), `SakhieQuickSettingsTile`, `ReminderScheduler` (fires overdue undelivered reminders promptly), and `ReminderAlarmReceiver` (`goAsync()` + strong `TextToSpeech` reference localized to `kn-IN` / `hi-IN` / `en-IN`).
+- **Passwordless QR pairing & per-session token forwarding**: scanning the family dashboard QR gives Maa's phone a scoped `mother_token` and `api_base_url`. Every `POST /api/v1/voice/start` forwards `Authorization: Bearer <token>` into `init.sakhie_token` so the cloud Brain authenticates automatically per session with zero manual env-var copying.
+
+### One turn, step by step
+
+**Real example from the app:** Maa taps **Talk** (with **Kannada** selected) and says: *"I want to go to ISKCON temple."*
+
+1. **Android SDK (`MainActivity.kt`)** sends `POST /api/v1/voice/start` with `Authorization: Bearer <mother_token>` and `preferred_language: "kn-IN"`.
+2. **FastAPI (`main.py`)** creates the Voqalize session with `tts.language="kn-IN"`, `tts.voice="aurivox-1/rohan"`, `stt.languageTag="kn-IN"`, and passes `init.sakhie_token` to the Brain over the authenticated `/brain` WebSocket.
+3. **Voqalize Runtime (`audira-multi`)** transcribes her utterance (even phonetic STT variants like `"iskan"` or `"ಇಸ್ಕಾನ್"` match `KNOWN_TEMPLES` in `travel_router.py`).
+4. **Sakhie Brain (`brain.py` + `llm_router.py`)** emits `SpeechStart()`, calls Groq to classify `travel.temple_request`, and calls `POST /api/v1/travel/start` on FastAPI.
+5. **FastAPI (`travel_router.py` + `actions_router.py`)** resolves *ISKCON Temple, Rajajinagar*, builds an official Uber deep link, logs `travel.requested` + `action.travel.open_uber` into `activity_events`, publishes SSE to the family dashboard, and queues the `travel.open_uber` action.
+6. **Android Action Gateway** launches Uber with destination prefilled and displays the floating Sakhie bubble so Maa can return with one tap.
+7. **Voqalize TTS (`aurivox-1/rohan`)** streams back the localized Kannada prompt from `travel_phrase("opening_uber_check_fare", "kn-IN")`: asking her to check the auto fare shown in Uber and tell Sakhie when she sees it.
+8. **Exact fare readback & honesty**: when she says the fare (e.g. `"240 rupees"`), `extract_explicit_fare_inr()` locks onto the exact integer she spoke — never an LLM guess — records it with `source="user_reported"`, and asks in Kannada whether she wants to continue. `finally:` guarantees `SpeechEnd()` and saves both turns into `conversation_turns`.
+
+> **What Voqalize does *not* do in Sakhie:** Voqalize does not inspect notifications, read SMS inboxes, launch Android apps, control YouTube/Uber, execute UPI transactions, or dial PSTN phone numbers. Android executes validated actions; FastAPI enforces consent, authorization, and safety boundaries.
 
 ---
 
