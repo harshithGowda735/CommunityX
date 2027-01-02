@@ -444,15 +444,6 @@ npm run build
 
 ---
 
-## What's next
-
-- **Completed (implemented & automated-tested)**: Gate 0 voice pipeline, Gate 2 QR pairing & son-managed reminders, Gate 3 mother-owned memory, Gate 4 multilingual actions & YouTube autoplay, Gate 4A Sakhie Everywhere & manual Uber fare handoff, and Gate 4B scam engine, deep Voqalize lifecycle/streaming, opt-in `NotificationListenerService`, PhonePe/GPay safe launch with accessibility block, `AlarmManager` reminders, and calling-agent foundation.
-- **Physically verified (iQOO `10BE7C2JB4000E3`)**: Gates 0, 2, 3, 4, and 4A (including manual Uber fare handoff, floating bubble, `app.return_to_sakhie`, and Kannada YouTube autoplay).
-- **Pending verification**: Physical iQOO verification of Gate 4B (opt-in notification listener on simulated scam, PhonePe/GPay launch, and `AlarmManager` reminder firing while Sakhie is closed/swiped from recents).
-- **Planned (not yet implemented)**: Connecting an approved Indian PSTN telephony provider with DLT/consent compliance to replace `SimulatedTelephonyProvider`, optional Uber Price Estimates API when `UBER_SERVER_TOKEN` is provisioned, FCM push backup for reminder sync, and capturing committed screenshots/demo video.
-
----
-
 ## References
 
 - HelpAge India — *WEAAD 2024 Press Release* (digital access survey of 5,169 older people across 20 cities in 10 states): https://www.helpageindia.org/news/weaad-2024-press-release/
