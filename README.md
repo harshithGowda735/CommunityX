@@ -248,27 +248,6 @@ Voqalize runs **in-app WebRTC voice sessions** — it does **not** directly dial
 
 ---
 
-## Built on a real phone, not just a simulator
-
-Verified physical test device: **iQOO Z9 5G — Model `I2302` / `I2302T`** (ADB serial `10BE7C2JB4000E3`).
-
-### Current verification matrix
-
-| Component | Status | Evidence |
-|---|---|---|
-| **FastAPI (`services/api`)** | **16 passed, 0 failed** | `python -m pytest -v` (Gate 0, 2, 3, 4, 4A, 4B, travel & manual fare handoff suites) |
-| **Agent Brain (`services/agent-brain`)** | **8 passed, 0 failed** | `python -m pytest -v` (multilingual intents, Gate 4A/4B prompts, lifecycle hooks, fare extraction, memory, greeting) |
-| **Family Dashboard (`apps/family-web`)** | **Lint 0 errors · Build passed** | `npm run lint` + `npm run build` (`15/15` static routes, Next.js `16.5.3`) |
-| **Database (`PostgreSQL 16`, port `5433`)** | **`0008_gate4b_safety_and_calling (head)`** | `alembic upgrade head` verified live |
-| **Redis (`7.4.12`, port `6379`)** | **Healthy** | `GET /api/v1/health` → `{"api":"healthy","database":"healthy","redis":"healthy"}` |
-| **Android APK (`apps/mother-android`)** | **`BUILD SUCCESSFUL in 2m 2s`** | `:app:assembleDebug` (latest Gate 4B build) |
-| **Physical iQOO — Gate 0 / 2 / 3 / 4 / 4A** | **Physically verified** | Live voice (`aurivox-1/rohan`), QR pairing, reminder acknowledgement, Kannada YouTube autoplay (`WtfX3-bF0-A`), Uber handoff (`travel.open_uber` → `completed`), verbal fare saved (`599` INR, `user_reported`), verbal cancel (`CANCELLED`), floating bubble over Uber, `app.return_to_sakhie` (`completed`) |
-| **Physical iQOO — Gate 4B** | **Pending USB reconnect** | Automated tests and APK build passed; physical verification of `NotificationListenerService`, PhonePe/GPay launch, and `AlarmManager` reminder while closed awaits reconnecting `10BE7C2JB4000E3` |
-
-*(Known Android OS note: on iQOO/OriginOS, background battery optimization may suspend Sakhie when YouTube takes foreground audio focus. Tapping the floating Sakhie bubble or **"Back to App"** notification stops YouTube and returns cleanly; setting Battery Usage to **Unrestricted** prevents background suspension.)*
-
----
-
 ## The engineering behind Sakhie
 
 ### Live Cloud Architecture
