@@ -688,10 +688,13 @@ class MainActivity : ComponentActivity() {
 
                 val body = JSONObject().put("init", initObj).toString()
                     .toRequestBody("application/json".toMediaType())
-                val request = Request.Builder()
+                val reqBuilder = Request.Builder()
                     .url("${apiBase()}/api/v1/voice/start")
                     .post(body)
-                    .build()
+                prefs.getString("mother_token", null)
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { reqBuilder.header("Authorization", "Bearer $it") }
+                val request = reqBuilder.build()
                 http.newCall(request).execute().use { response ->
                     if (!response.isSuccessful) {
                         withContext(Dispatchers.Main) {

@@ -793,6 +793,9 @@ class SakhieBrain(Brain):
             pref_lang = str(init.get("preferred_language") or "").strip()
             if pref_lang in ("en-IN", "kn-IN", "hi-IN"):
                 self._current_tts_lang = pref_lang
+            session_token = str(init.get("sakhie_token") or "").strip()
+            if session_token:
+                self.backend.token = session_token
         stt_langs = (
             ["kn", "en-IN"] if self._current_tts_lang == "kn-IN"
             else ["hi", "en-IN"] if self._current_tts_lang == "hi-IN"

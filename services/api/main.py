@@ -107,6 +107,11 @@ async def start_voice(request: Request):
     default_mother_id = os.environ.get("SAKHIE_DEFAULT_MOTHER_ID")
     if default_mother_id and not init.get("mother_id"):
         init["mother_id"] = default_mother_id
+    auth_header = (request.headers.get("authorization") or "").strip()
+    if auth_header.lower().startswith("bearer "):
+        session_token = auth_header[7:].strip()
+        if session_token:
+            init["sakhie_token"] = session_token
     pref_lang = str(init.get("preferred_language") or "en-IN").strip()
     if pref_lang not in ("en-IN", "kn-IN", "hi-IN"):
         pref_lang = "en-IN"
