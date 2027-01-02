@@ -209,13 +209,13 @@ export function LandingPage() {
           </section>
 
           {/* EMOTIONAL ANCHOR QUOTE */}
-          <section className="border-t border-[#E5E6DC] bg-[#FFFFFF] py-14">
+          <section className="py-16 md:py-20">
             <motion.div
-              initial={{ opacity: 0, y: 20, scale: 0.98 }}
+              initial={{ opacity: 0, y: 26, scale: 0.985 }}
               whileInView={{ opacity: 1, y: 0, scale: 1 }}
-              viewport={{ once: true, amount: 0.4 }}
-              transition={{ duration: 0.55 }}
-              className="mx-auto max-w-4xl px-5 text-center"
+              viewport={{ once: true, amount: 0.35 }}
+              transition={{ duration: 0.85, ease: [0.22, 1, 0.36, 1] }}
+              className="mx-auto max-w-4xl border-y border-[#E5E6DC]/80 px-5 py-14 text-center"
             >
               <p className="font-display text-2xl font-medium leading-snug text-[#19231B] sm:text-3xl">
                 &ldquo;She taught me how to speak. The least I can do is make sure she is never left in silence.&rdquo;
@@ -227,13 +227,13 @@ export function LandingPage() {
           </section>
 
           {/* THE PROBLEM */}
-          <section className="border-y border-[#E5E6DC] bg-[#F0EFE6] py-20 md:py-24">
+          <section className="py-20 md:py-28">
             <div className="mx-auto max-w-6xl px-5">
               <motion.div
-                initial={{ opacity: 0, y: 18 }}
+                initial={{ opacity: 0, y: 24 }}
                 whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true, amount: 0.3 }}
-                transition={{ duration: 0.5 }}
+                viewport={{ once: true, amount: 0.25 }}
+                transition={{ duration: 0.8, ease: [0.22, 1, 0.36, 1] }}
                 className="max-w-2xl"
               >
                 <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#D9A441]">
@@ -359,8 +359,14 @@ export function LandingPage() {
           </section>
 
           {/* TWO EXPERIENCES */}
-          <section className="border-y border-[#E5E6DC] bg-[#F0EFE6] py-20 md:py-24">
-            <div className="mx-auto max-w-6xl px-5">
+          <section className="py-20 md:py-28">
+            <motion.div
+              initial={{ opacity: 0, y: 26 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true, amount: 0.2 }}
+              transition={{ duration: 0.85, ease: [0.22, 1, 0.36, 1] }}
+              className="mx-auto max-w-6xl px-5"
+            >
               <div className="mb-10 max-w-2xl">
                 <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#D9A441]">
                   Two experiences, one relationship
@@ -438,12 +444,18 @@ export function LandingPage() {
                   </Link>
                 </article>
               </div>
-            </div>
+            </motion.div>
           </section>
 
           {/* VOQALIZE ARCHITECTURE */}
-          <section id="voqalize" className="mx-auto max-w-6xl px-5 py-20 md:py-24">
-            <div className="mb-10 max-w-3xl">
+          <section id="voqalize" className="mx-auto max-w-6xl px-5 py-20 md:py-28">
+            <motion.div
+              initial={{ opacity: 0, y: 24 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true, amount: 0.2 }}
+              transition={{ duration: 0.82, ease: [0.22, 1, 0.36, 1] }}
+              className="mb-10 max-w-3xl"
+            >
               <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#2F6B22]">
                 Powered by Voqalize
               </p>
@@ -455,13 +467,19 @@ export function LandingPage() {
                 understands the context, decides what to do, and connects conversations to validated
                 actions across FastAPI and Android.
               </p>
-            </div>
+            </motion.div>
             <VoqalizeSection />
           </section>
 
           {/* SAKHIE EVERYWHERE */}
-          <section className="border-y border-[#E5E6DC] bg-[#F0EFE6] py-20 md:py-24">
-            <div className="mx-auto max-w-6xl px-5">
+          <section className="py-20 md:py-28">
+            <motion.div
+              initial={{ opacity: 0, y: 26 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true, amount: 0.2 }}
+              transition={{ duration: 0.85, ease: [0.22, 1, 0.36, 1] }}
+              className="mx-auto max-w-6xl px-5"
+            >
               <div className="grid items-center gap-10 lg:grid-cols-2">
                 <div>
                   <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#D9A441]">
@@ -532,12 +550,18 @@ export function LandingPage() {
                   </div>
                 </div>
               </div>
-            </div>
+            </motion.div>
           </section>
 
           {/* SAFETY */}
-          <section id="safety" className="mx-auto max-w-6xl px-5 py-20 md:py-24">
-            <div className="grid gap-10 lg:grid-cols-5">
+          <section id="safety" className="mx-auto max-w-6xl px-5 py-20 md:py-28">
+            <motion.div
+              initial={{ opacity: 0, y: 26 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true, amount: 0.2 }}
+              transition={{ duration: 0.85, ease: [0.22, 1, 0.36, 1] }}
+              className="grid gap-10 lg:grid-cols-5"
+            >
               <div className="lg:col-span-2">
                 <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#2F6B22]">
                   Safety & trust
@@ -566,16 +590,16 @@ export function LandingPage() {
                   </div>
                 ))}
               </div>
-            </div>
+            </motion.div>
           </section>
 
           {/* FINAL CTA */}
           <section className="mx-auto max-w-6xl px-5 pb-24">
             <motion.div
-              initial={{ opacity: 0, y: 24, scale: 0.98 }}
+              initial={{ opacity: 0, y: 28, scale: 0.98 }}
               whileInView={{ opacity: 1, y: 0, scale: 1 }}
-              viewport={{ once: true, amount: 0.3 }}
-              transition={{ duration: 0.55 }}
+              viewport={{ once: true, amount: 0.25 }}
+              transition={{ duration: 0.88, ease: [0.22, 1, 0.36, 1] }}
               className="rounded-[28px] border border-[#E5E6DC] bg-gradient-to-br from-[#EAF2E4] via-[#F0EFE6] to-[#FDF8EC] px-6 py-16 text-center shadow-[0_18px_50px_rgba(25,35,27,0.06)] md:px-12"
             >
               <HeartHandshake size={32} className="mx-auto text-[#2F6B22]" />
@@ -599,7 +623,7 @@ export function LandingPage() {
         </main>
 
         {/* FOOTER */}
-        <footer className="border-t border-[#E5E6DC] bg-[#F0EFE6] py-10">
+        <footer className="border-t border-[#E5E6DC]/80 bg-[#F7F6F0] py-10">
           <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-4 px-5 text-xs text-[#687267] sm:flex-row">
             <div className="flex items-center gap-2 font-medium text-[#19231B]">
               <Leaf size={14} className="text-[#2F6B22]" />
