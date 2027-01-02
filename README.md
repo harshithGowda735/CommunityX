@@ -301,32 +301,6 @@ flowchart TB
   NL -->|"Redacted Text"| FAST
 ```
 
-### Real-Time Voice & Action Pipeline
-
-```mermaid
-flowchart LR
-  S1["1. Maa speaks\n(Explicit tap)"] --> S2["2. Android SDK\n(Voqalize)"]
-  S2 --> S3["3. WebRTC session\n(Voqalize)"]
-  S3 --> S4["4. Speech to text\n(Voqalize)"]
-  S4 --> S5["5. Brain + LLM\n(Sakhie)"]
-  S5 --> S6["6. Safety check + 'yes'\n(Sakhie)"]
-  S6 --> S7["7. Action on phone/API\n(Sakhie)"]
-  S7 --> S8["8. Text to speech\n(Voqalize)"]
-  S8 --> S9["9. Maa hears reply\n(Selected lang)"]
-```
-
-| Stage | Owner | Implementation |
-|---|---|---|
-| `1. Maa speaks` | Sakhie (Android) | Starts only on explicit tap (main button or Quick Settings tile); no always-listening mic |
-| `2. Android SDK` | **Voqalize** | `voqalize-android-sdk:0.1.0-beta.1` handles mic capture, mute, and clean disconnect |
-| `3. WebRTC session` | **Voqalize** | Two-way WebRTC audio over cellular UDP with barge-in interruption |
-| `4. Speech to text` | **Voqalize** | `audira-multi` multilingual recognition (`en-IN`, `kn`, `hi`, `patience=7`) |
-| `5. Brain + LLM` | **Sakhie** | Self-hosted Python `voqalize-agent-sdk 0.18.0` + Groq `openai/gpt-oss-20b` router |
-| `6. Safety check + "yes"` | **Sakhie** | Deterministic medication, scam, OTP, and consent checks before any LLM reply or action |
-| `7. Action on phone/API` | **Sakhie** | FastAPI authorization + `activity_events` + Android Action Gateway allowlisted intents |
-| `8. Text to speech` | **Voqalize** | `aurivox-1/rohan` streamed back in Maa's chosen language (`SpeechStart` → `SpeechChunk` → `SpeechEnd`) |
-| `9. Maa hears reply` | Sakhie (Android) | Clear spoken response; turns persist to `conversation_turns` and emit live SSE updates |
-
 ### Live Deployments
 
 | Service | Host | URL | Health / Entrypoint |
