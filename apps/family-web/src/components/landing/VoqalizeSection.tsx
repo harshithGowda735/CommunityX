@@ -107,7 +107,7 @@ export function VoqalizeSection() {
                 <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#7AC142] opacity-75" />
                 <span className="relative inline-flex size-2 rounded-full bg-[#2F6B22]" />
               </span>
-              Interactive Architecture · Click any node
+              Interactive Architecture
             </div>
             <span className="text-[11px] font-medium text-[#687267]">
               Voice runtime separated from reasoning & execution
@@ -164,31 +164,6 @@ export function VoqalizeSection() {
               );
             })}
           </div>
-
-          {/* Active node detail drawer */}
-          <motion.div
-            key={selectedNode}
-            initial={{ opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.22 }}
-            className="mt-6 flex flex-col gap-3 rounded-2xl border border-[#E5E6DC] bg-white/95 p-5 sm:flex-row sm:items-center sm:justify-between"
-          >
-            <div>
-              <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#D9A441]">
-                {nodes[selectedNode].tag}
-              </p>
-              <p className="mt-1 font-display text-xl font-medium text-[#19231B]">
-                {nodes[selectedNode].label}
-              </p>
-              <p className="mt-1 max-w-2xl text-sm leading-relaxed text-[#687267]">
-                {nodes[selectedNode].detail}
-              </p>
-            </div>
-            <div className="shrink-0 rounded-xl border border-[#E5E6DC] bg-[#EAF2E4] px-3.5 py-2 text-xs font-medium text-[#2F6B22]">
-              Voice runtime · Reasoning · Safety<br />
-              cleanly separated across layers.
-            </div>
-          </motion.div>
         </div>
       </div>
 
