@@ -6,14 +6,11 @@ import { AnimatePresence, motion, MotionConfig, useScroll, useSpring } from "mot
 import {
   ArrowRight,
   Bell,
-  Check,
   ExternalLink,
   HeartHandshake,
-  Laptop,
   Leaf,
   Mic,
   ShieldAlert,
-  Smartphone,
   Sparkles,
   Volume2,
 } from "lucide-react";
@@ -335,95 +332,6 @@ export function LandingPage() {
               </h2>
             </div>
             <HowItWorksSequence />
-          </section>
-
-          {/* TWO EXPERIENCES */}
-          <section className="py-20 md:py-28">
-            <motion.div
-              initial={{ opacity: 0, y: 26 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true, amount: 0.2 }}
-              transition={{ duration: 0.85, ease: [0.22, 1, 0.36, 1] }}
-              className="mx-auto max-w-6xl px-5"
-            >
-              <div className="mb-10 max-w-2xl">
-                <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#D9A441]">
-                  Two experiences, one relationship
-                </p>
-                <h2 className="mt-2 font-display text-4xl font-medium tracking-tight text-[#19231B] md:text-5xl">
-                  Built for Maa&apos;s ease and family clarity.
-                </h2>
-              </div>
-
-              <div className="grid gap-6 md:grid-cols-2">
-                {/* Maa's phone */}
-                <article className="rounded-[24px] border border-[#E5E6DC] bg-white p-7">
-                  <div className="flex items-center justify-between">
-                    <div className="grid size-11 place-items-center rounded-2xl bg-[#EAF2E4] text-[#2F6B22]">
-                      <Smartphone size={22} />
-                    </div>
-                    <span className="rounded-full bg-[#F7F6F0] px-3 py-1 text-[11px] font-semibold text-[#687267]">
-                      Native Android · Kotlin & Compose
-                    </span>
-                  </div>
-                  <h3 className="mt-5 font-display text-3xl font-medium text-[#19231B]">
-                    Maa&apos;s phone
-                  </h3>
-                  <ul className="mt-5 space-y-2.5 text-sm text-[#687267]">
-                    {[
-                      "Single-screen warm ivory interface with one large talk button",
-                      "English, Kannada, Hindi, Kanglish, and Hinglish voice support",
-                      "Voice reminders & notification buttons — zero scheduling clutter",
-                      "Direct devotional music playback on YouTube",
-                      "Scam warnings with on-device OTP/number redaction",
-                      "Floating bubble for safe cross-app navigation",
-                    ].map((item) => (
-                      <li key={item} className="flex items-start gap-2.5">
-                        <Check size={16} className="mt-0.5 shrink-0 text-[#2F6B22]" />
-                        <span>{item}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </article>
-
-                {/* Family dashboard */}
-                <article className="rounded-[24px] border border-[#E5E6DC] bg-white p-7">
-                  <div className="flex items-center justify-between">
-                    <div className="grid size-11 place-items-center rounded-2xl bg-[#EAF2E4] text-[#2F6B22]">
-                      <Laptop size={22} />
-                    </div>
-                    <span className="rounded-full bg-[#F7F6F0] px-3 py-1 text-[11px] font-semibold text-[#687267]">
-                      Next.js 16 · Live SSE updates
-                    </span>
-                  </div>
-                  <h3 className="mt-5 font-display text-3xl font-medium text-[#19231B]">
-                    Family dashboard
-                  </h3>
-                  <ul className="mt-5 space-y-2.5 text-sm text-[#687267]">
-                    {[
-                      "Son/daughter-managed reminders with delivery vs. acknowledgement history",
-                      "Passwordless QR code pairing for Maa's phone",
-                      "Mother-approved memory insights (read-only)",
-                      "Consent-gated conversation & activity timelines",
-                      "Live Safety Centre with redacted evidence and follow-ups",
-                      "Optional call-escalation policy (real PSTN currently disabled)",
-                    ].map((item) => (
-                      <li key={item} className="flex items-start gap-2.5">
-                        <Check size={16} className="mt-0.5 shrink-0 text-[#2F6B22]" />
-                        <span>{item}</span>
-                      </li>
-                    ))}
-                  </ul>
-                  <Link
-                    href="/dashboard"
-                    className="mt-6 inline-flex items-center gap-2 rounded-full bg-[#2F6B22] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#25551B]"
-                  >
-                    Open Family Dashboard
-                    <ArrowRight size={15} />
-                  </Link>
-                </article>
-              </div>
-            </motion.div>
           </section>
 
           {/* VOQALIZE ARCHITECTURE */}
