@@ -157,11 +157,6 @@ export function LandingPage() {
                 ))}
               </div>
 
-              <p className="mt-4 max-w-xl text-base leading-relaxed text-[#687267]">
-                Maa should not have to learn a complicated smartphone just to hear a bhajan,
-                check a reminder, stay safe from a suspicious message, or feel connected to her family.
-              </p>
-
               <div className="mt-8 flex flex-wrap items-center gap-3">
                 <Link
                   href="/dashboard"
