@@ -11,10 +11,8 @@ import {
   HeartHandshake,
   Laptop,
   Leaf,
-  Lock,
   Mic,
   ShieldAlert,
-  ShieldCheck,
   Smartphone,
   Sparkles,
   Volume2,
@@ -23,17 +21,6 @@ import { CountUp } from "./CountUp";
 import { HeroScene } from "./HeroScene";
 import { HowItWorksSequence } from "./HowItWorksSequence";
 import { VoqalizeSection } from "./VoqalizeSection";
-
-const safetyPrinciples = [
-  "Sakhie identifies itself as AI and never impersonates family members.",
-  "Mother owns consent preferences — enforced on every backend API.",
-  "Sensitive numeric codes (OTPs, PINs, accounts) are redacted before persistence.",
-  "Opt-in NotificationListenerService only — zero READ_SMS or RECEIVE_SMS.",
-  "Never deletes messages, opens suspicious links, or installs APKs.",
-  "Explicit confirmation required for consequential actions and memory saves.",
-  "Hard block on automated UPI payments, transfers, PIN entry, and banking screens.",
-  "No medical diagnosis, prescriptions, or dosage changes.",
-] as const;
 
 const everywhereLevels = [
   ["01", "Open an app", "PhonePe, Google Pay, WhatsApp, YouTube, Camera, Settings, Clock"],
@@ -108,9 +95,6 @@ export function LandingPage() {
               </a>
               <a href="#voqalize" className="transition hover:text-[#2F6B22]">
                 Engineering
-              </a>
-              <a href="#safety" className="transition hover:text-[#2F6B22]">
-                Safety
               </a>
             </nav>
 
@@ -553,46 +537,6 @@ export function LandingPage() {
             </motion.div>
           </section>
 
-          {/* SAFETY */}
-          <section id="safety" className="mx-auto max-w-6xl px-5 py-20 md:py-28">
-            <motion.div
-              initial={{ opacity: 0, y: 26 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true, amount: 0.2 }}
-              transition={{ duration: 0.85, ease: [0.22, 1, 0.36, 1] }}
-              className="grid gap-10 lg:grid-cols-5"
-            >
-              <div className="lg:col-span-2">
-                <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#2F6B22]">
-                  Safety & trust
-                </p>
-                <h2 className="mt-2 font-display text-4xl font-medium tracking-tight text-[#19231B]">
-                  A familiar voice should never become a reason to trust blindly.
-                </h2>
-                <p className="mt-4 text-sm leading-relaxed text-[#687267]">
-                  Trust is enforced in architecture — backend authorization, on-device redaction,
-                  deterministic scam rules, and explicit user confirmations.
-                </p>
-                <div className="mt-6 inline-flex items-center gap-2 rounded-full bg-[#EAF2E4] px-4 py-2 text-xs font-semibold text-[#2F6B22]">
-                  <Lock size={14} />
-                  Mother owns consent and privacy
-                </div>
-              </div>
-
-              <div className="grid gap-3 sm:grid-cols-2 lg:col-span-3">
-                {safetyPrinciples.map((text) => (
-                  <div
-                    key={text}
-                    className="flex items-start gap-3 rounded-2xl border border-[#E5E6DC] bg-white p-4"
-                  >
-                    <ShieldCheck size={18} className="mt-0.5 shrink-0 text-[#2F6B22]" />
-                    <p className="text-sm leading-relaxed text-[#19231B]">{text}</p>
-                  </div>
-                ))}
-              </div>
-            </motion.div>
-          </section>
-
           {/* FINAL CTA */}
           <section className="mx-auto max-w-6xl px-5 pb-24">
             <motion.div
@@ -640,9 +584,6 @@ export function LandingPage() {
               </a>
               <a href="#voqalize" className="hover:text-[#2F6B22]">
                 Engineering
-              </a>
-              <a href="#safety" className="hover:text-[#2F6B22]">
-                Privacy & safety
               </a>
               <span>Not a medical or emergency service.</span>
             </div>
