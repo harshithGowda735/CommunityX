@@ -301,15 +301,6 @@ flowchart TB
   NL -->|"Redacted Text"| FAST
 ```
 
-### Live Deployments
-
-| Service | Host | URL | Health / Entrypoint |
-|---|---|---|---|
-| **Family Web Dashboard** | Vercel | `https://community-x-1kq6-indol.vercel.app` | Next.js 16 App Router |
-| **FastAPI Backend (`sakhie-api`)** | Render Docker | `https://communityx-2.onrender.com` | `/health` (runs `alembic upgrade head`) |
-| **Agent Brain (`sakhie-agent-brain`)** | Render Docker | `https://communityx-d5hv.onrender.com` | `/health/live`, `/health/ready`, `/health/providers`, `wss://.../brain` |
-| **Mother Android App** | Physical Device | Installed APK (`com.sakhie.mother`) | Built with `-PSAKHIE_API_BASE_URL=https://communityx-2.onrender.com` |
-
 ### Core Subsystem Pipelines
 
 | Subsystem | Pipeline & Safety Guarantees |
@@ -467,6 +458,17 @@ npm run build
 - HelpAge India — *WEAAD 2024 Press Release* (digital access survey of 5,169 older people across 20 cities in 10 states): https://www.helpageindia.org/news/weaad-2024-press-release/
 - Voqalize Documentation — [How It Works](https://docs.voqalize.com/how-it-works/) · [Mobile SDK](https://docs.voqalize.com/build/mobile/) · [Voice & Language](https://docs.voqalize.com/build/voice-and-language/) · [Brain](https://docs.voqalize.com/build/brain/) · [Speaking](https://docs.voqalize.com/build/brain/speaking/) · [Testing](https://docs.voqalize.com/build/testing/)
 - Project documentation: [docs/status.md](docs/status.md) · [docs/gate4a-sakhie-everywhere.md](docs/gate4a-sakhie-everywhere.md) · [docs/gate4b-implementation.md](docs/gate4b-implementation.md) · [docs/security/SECURITY.md](docs/security/SECURITY.md)
+
+---
+
+## Live Deployments
+
+| Service | Host | URL | Health / Entrypoint |
+|---|---|---|---|
+| **Family Web Dashboard** | Vercel | `https://community-x-1kq6-indol.vercel.app` | Next.js 16 App Router |
+| **FastAPI Backend (`sakhie-api`)** | Render Docker | `https://communityx-2.onrender.com` | `/health` (runs `alembic upgrade head`) |
+| **Agent Brain (`sakhie-agent-brain`)** | Render Docker | `https://communityx-d5hv.onrender.com` | `/health/live`, `/health/ready`, `/health/providers`, `wss://.../brain` |
+| **Mother Android App** | Physical Device | Installed APK (`com.sakhie.mother`) | Built with `-PSAKHIE_API_BASE_URL=https://communityx-2.onrender.com` |
 
 ---
 
