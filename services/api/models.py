@@ -138,6 +138,13 @@ class Reminder(Base):
     delivery_attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     last_delivered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_acknowledged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    medicine_name: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    prescribed_dosage: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    tablet_quantity: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    meal_timing: Mapped[str | None] = mapped_column(String(32), nullable=True)  # before_food | after_food | with_food
+    prescription_confirmed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    prescription_instructions: Mapped[str | None] = mapped_column(Text, nullable=True)
+    medicine_taken_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
 

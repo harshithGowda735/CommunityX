@@ -27,9 +27,12 @@ ReminderStatus = Literal[
     "cancelled",
 ]
 
+MealTiming = Literal["before_food", "after_food", "with_food"]
+
 VoiceReminderEventType = Literal[
     "reminder.delivered",
     "reminder.acknowledged",
+    "reminder.medicine_taken",
     "reminder.not_completed",
     "reminder.repeat_requested",
     "reminder.unable_to_complete",
@@ -138,6 +141,12 @@ class ReminderCreate(BaseModel):
     scheduled_at: datetime
     timezone: str = Field(default="Asia/Kolkata", max_length=64)
     recurrence_rule: RecurrenceRule = "none"
+    medicine_name: str | None = Field(default=None, max_length=160)
+    prescribed_dosage: str | None = Field(default=None, max_length=120)
+    tablet_quantity: str | None = Field(default=None, max_length=80)
+    meal_timing: MealTiming | None = None
+    prescription_confirmed: bool = False
+    prescription_instructions: str | None = Field(default=None, max_length=1000)
 
     @field_validator("timezone")
     @classmethod
@@ -152,6 +161,12 @@ class ReminderUpdate(BaseModel):
     scheduled_at: datetime | None = None
     timezone: str | None = Field(default=None, max_length=64)
     recurrence_rule: RecurrenceRule | None = None
+    medicine_name: str | None = Field(default=None, max_length=160)
+    prescribed_dosage: str | None = Field(default=None, max_length=120)
+    tablet_quantity: str | None = Field(default=None, max_length=80)
+    meal_timing: MealTiming | None = None
+    prescription_confirmed: bool | None = None
+    prescription_instructions: str | None = Field(default=None, max_length=1000)
 
     @field_validator("timezone")
     @classmethod
@@ -185,9 +200,29 @@ class ReminderOut(BaseModel):
     delivery_attempts: int
     last_delivered_at: datetime | None
     last_acknowledged_at: datetime | None
+    medicine_name: str | None = None
+    prescribed_dosage: str | None = None
+    tablet_quantity: str | None = None
+    meal_timing: str | None = None
+    prescription_confirmed: bool = False
+    prescription_instructions: str | None = None
+    medicine_taken_confirmed_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
     events: list[ReminderEventOut] = []
+
+
+class MedicationInstructionOut(BaseModel):
+    status: Literal["confirmed", "missing", "conflicting", "ambiguous"]
+    safe_to_repeat: bool
+    medicine_name: str | None = None
+    prescribed_dosage: str | None = None
+    tablet_quantity: str | None = None
+    meal_timing: str | None = None
+    prescription_instructions: str | None = None
+    reminder_id: uuid.UUID | None = None
+    title: str | None = None
+    message: str
 
 
 class ReminderVoiceEventCreate(BaseModel):

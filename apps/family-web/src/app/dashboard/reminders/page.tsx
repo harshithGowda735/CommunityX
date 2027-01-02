@@ -23,6 +23,20 @@ const RECURRENCES = [
   ["weekly", "Weekly"],
 ] as const;
 
+const MEAL_TIMINGS = [
+  ["", "Not specified"],
+  ["before_food", "Before food"],
+  ["after_food", "After food"],
+  ["with_food", "With food"],
+] as const;
+
+function mealTimingLabel(value?: string | null): string | null {
+  if (value === "before_food") return "Before food";
+  if (value === "after_food") return "After food";
+  if (value === "with_food") return "With food";
+  return null;
+}
+
 function toLocalInputValue(iso: string): string {
   const d = new Date(iso);
   const pad = (n: number) => String(n).padStart(2, "0");
@@ -47,6 +61,12 @@ export default function RemindersPage() {
     return toLocalInputValue(d.toISOString());
   });
   const [recurrence, setRecurrence] = useState<Reminder["recurrence_rule"]>("daily");
+  const [medicineName, setMedicineName] = useState("");
+  const [prescribedDosage, setPrescribedDosage] = useState("");
+  const [tabletQuantity, setTabletQuantity] = useState("");
+  const [mealTiming, setMealTiming] = useState<"" | "before_food" | "after_food" | "with_food">("");
+  const [prescriptionConfirmed, setPrescriptionConfirmed] = useState(false);
+  const [prescriptionInstructions, setPrescriptionInstructions] = useState("");
   const [saving, setSaving] = useState(false);
   const [selected, setSelected] = useState<Reminder | null>(null);
   const [statusFilter, setStatusFilter] = useState<string>("all");
@@ -83,6 +103,12 @@ export default function RemindersPage() {
     setDescription("");
     setCategory("medication");
     setRecurrence("daily");
+    setMedicineName("");
+    setPrescribedDosage("");
+    setTabletQuantity("");
+    setMealTiming("");
+    setPrescriptionConfirmed(false);
+    setPrescriptionInstructions("");
     setScheduledAt(toLocalInputValue(new Date(Date.now() + 60 * 60 * 1000).toISOString()));
   }
 
@@ -92,6 +118,12 @@ export default function RemindersPage() {
     setDescription(r.description || "");
     setCategory(r.category);
     setRecurrence(r.recurrence_rule);
+    setMedicineName(r.medicine_name || "");
+    setPrescribedDosage(r.prescribed_dosage || "");
+    setTabletQuantity(r.tablet_quantity || "");
+    setMealTiming(r.meal_timing || "");
+    setPrescriptionConfirmed(Boolean(r.prescription_confirmed));
+    setPrescriptionInstructions(r.prescription_instructions || "");
     setScheduledAt(toLocalInputValue(r.scheduled_at));
     setNotice(null);
     setError(null);
@@ -105,6 +137,24 @@ export default function RemindersPage() {
     setNotice(null);
     try {
       const iso = new Date(scheduledAt).toISOString();
+      const medFields =
+        category === "medication"
+          ? {
+              medicine_name: medicineName.trim() || null,
+              prescribed_dosage: prescribedDosage.trim() || null,
+              tablet_quantity: tabletQuantity.trim() || null,
+              meal_timing: mealTiming || null,
+              prescription_confirmed: prescriptionConfirmed,
+              prescription_instructions: prescriptionInstructions.trim() || null,
+            }
+          : {
+              medicine_name: null,
+              prescribed_dosage: null,
+              tablet_quantity: null,
+              meal_timing: null,
+              prescription_confirmed: false,
+              prescription_instructions: null,
+            };
       if (editingId) {
         await apiFetch(
           `/api/v1/reminders/${editingId}`,
@@ -117,6 +167,7 @@ export default function RemindersPage() {
               scheduled_at: iso,
               timezone: activeMotherTimezone,
               recurrence_rule: recurrence,
+              ...medFields,
             }),
           },
           token
@@ -135,6 +186,7 @@ export default function RemindersPage() {
               scheduled_at: iso,
               timezone: activeMotherTimezone,
               recurrence_rule: recurrence,
+              ...medFields,
             }),
           },
           token
@@ -291,6 +343,91 @@ export default function RemindersPage() {
               </select>
             </div>
           </div>
+          {category === "medication" && (
+            <div className="rounded-2xl border border-[#dce4d9] bg-[#f7faf5] p-4 space-y-4">
+              <div>
+                <h3 className="text-sm font-semibold text-[#235038]">
+                  Prescription details (optional)
+                </h3>
+                <p className="mt-0.5 text-xs text-[#657067]">
+                  Enter only instructions confirmed from the prescription. Sakhie will never guess missing dosage or meal timing.
+                </p>
+              </div>
+              <div className="grid gap-4 md:grid-cols-2">
+                <div>
+                  <label className="block text-xs font-medium text-[#27372f]">Medicine name</label>
+                  <input
+                    value={medicineName}
+                    onChange={(e) => setMedicineName(e.target.value)}
+                    placeholder="Exact name from prescription"
+                    className="mt-1 w-full rounded-xl border border-[#d6ccb8] bg-white px-3.5 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-[#27372f]">Meal relationship</label>
+                  <select
+                    value={mealTiming}
+                    onChange={(e) =>
+                      setMealTiming(
+                        e.target.value as "" | "before_food" | "after_food" | "with_food"
+                      )
+                    }
+                    className="mt-1 w-full rounded-xl border border-[#d6ccb8] bg-white px-3.5 py-2 text-sm"
+                  >
+                    {MEAL_TIMINGS.map(([value, label]) => (
+                      <option key={value || "none"} value={value}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-[#27372f]">
+                    Prescribed dosage (optional)
+                  </label>
+                  <input
+                    value={prescribedDosage}
+                    onChange={(e) => setPrescribedDosage(e.target.value)}
+                    placeholder="Only if explicitly prescribed"
+                    className="mt-1 w-full rounded-xl border border-[#d6ccb8] bg-white px-3.5 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-[#27372f]">
+                    Tablets / quantity (optional)
+                  </label>
+                  <input
+                    value={tabletQuantity}
+                    onChange={(e) => setTabletQuantity(e.target.value)}
+                    placeholder="Only if explicitly prescribed"
+                    className="mt-1 w-full rounded-xl border border-[#d6ccb8] bg-white px-3.5 py-2 text-sm"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-[#27372f]">
+                  Optional prescription instructions
+                </label>
+                <input
+                  value={prescriptionInstructions}
+                  onChange={(e) => setPrescriptionInstructions(e.target.value)}
+                  placeholder="Optional note confirmed from the prescription"
+                  className="mt-1 w-full rounded-xl border border-[#d6ccb8] bg-white px-3.5 py-2 text-sm"
+                />
+              </div>
+              <label className="flex items-start gap-2.5 text-xs text-[#27372f]">
+                <input
+                  type="checkbox"
+                  checked={prescriptionConfirmed}
+                  onChange={(e) => setPrescriptionConfirmed(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 accent-[#315746]"
+                />
+                <span>
+                  I have confirmed these medication instructions directly from the prescription or doctor.
+                </span>
+              </label>
+            </div>
+          )}
           <div>
             <label className="block text-sm font-medium">Short spoken instruction</label>
             <textarea
@@ -336,8 +473,26 @@ export default function RemindersPage() {
                       <StatusBadge label={r.category} tone="slate" />
                     </div>
                     {r.description && <p className="mt-1.5 text-sm text-[#555f57]">{r.description}</p>}
+                    {r.category === "medication" && (
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {mealTimingLabel(r.meal_timing) && (
+                          <StatusBadge label={mealTimingLabel(r.meal_timing)!} tone="green" />
+                        )}
+                        {r.prescription_confirmed && (r.tablet_quantity || r.prescribed_dosage) ? (
+                          <StatusBadge
+                            label={[r.tablet_quantity, r.prescribed_dosage].filter(Boolean).join(" · ")}
+                            tone="green"
+                          />
+                        ) : (
+                          <StatusBadge label="Dosage not confirmed" tone="amber" />
+                        )}
+                      </div>
+                    )}
                     <p className="mt-2 text-xs text-[#657067]">
                       Scheduled: {formatInTimezone(r.scheduled_at, r.timezone)} ({r.timezone}) • Repeat: {r.recurrence_rule} • Deliveries: {r.delivery_attempts}
+                    </p>
+                    <p className="mt-1 text-xs text-[#657067]">
+                      Delivered: {r.last_delivered_at ? formatInTimezone(r.last_delivered_at, r.timezone) : "No"} • Acknowledged: {r.last_acknowledged_at ? formatInTimezone(r.last_acknowledged_at, r.timezone) : "No"} • Taken confirmed: {r.medicine_taken_confirmed_at ? formatInTimezone(r.medicine_taken_confirmed_at, r.timezone) : "No"}
                     </p>
                   </div>
                   <button

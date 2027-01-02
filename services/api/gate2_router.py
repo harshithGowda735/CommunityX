@@ -34,6 +34,7 @@ from schemas import (
     ConversationTurnCreate,
     ConversationTurnOut,
     LoginRequest,
+    MedicationInstructionOut,
     PairingCodeCreateRequest,
     PairingQrRedeemRequest,
     PairRequest,
@@ -123,9 +124,139 @@ def _reminder_out(db: Session, reminder: Reminder, include_events: bool = True) 
         delivery_attempts=reminder.delivery_attempts,
         last_delivered_at=_utc(reminder.last_delivered_at),
         last_acknowledged_at=_utc(reminder.last_acknowledged_at),
+        medicine_name=reminder.medicine_name,
+        prescribed_dosage=reminder.prescribed_dosage,
+        tablet_quantity=reminder.tablet_quantity,
+        meal_timing=reminder.meal_timing,
+        prescription_confirmed=bool(reminder.prescription_confirmed),
+        prescription_instructions=reminder.prescription_instructions,
+        medicine_taken_confirmed_at=_utc(reminder.medicine_taken_confirmed_at),
         created_at=_utc(reminder.created_at) or datetime.now(UTC),
         updated_at=_utc(reminder.updated_at) or datetime.now(UTC),
         events=events,
+    )
+
+
+def _clean_optional_text(value: str | None) -> str | None:
+    if value is None:
+        return None
+    cleaned = value.strip()
+    return cleaned or None
+
+
+def _evaluate_medication_instructions(
+    reminders: list[Reminder],
+    query: str | None = None,
+) -> MedicationInstructionOut:
+    """Return confirmed dosage/tablet instructions ONLY when unambiguous and non-conflicting.
+
+    Never invents dosages, tablet counts, or meal timing.
+    """
+    active = [
+        r
+        for r in reminders
+        if r.category == "medication" and r.status not in ("cancelled", "paused")
+    ]
+    if not active:
+        return MedicationInstructionOut(
+            status="missing",
+            safe_to_repeat=False,
+            message="No confirmed medication instructions are recorded here.",
+        )
+
+    q = (query or "").strip().lower()
+    # Ignore generic filler words so queries like "how many tablets should I take" still inspect active meds.
+    generic_tokens = {
+        "how", "many", "tablet", "tablets", "pill", "pills", "medicine", "medication",
+        "dosage", "dose", "much", "should", "take", "my", "the", "what", "is", "for",
+        "before", "after", "food", "meal", "eat", "with", "morning", "evening", "night",
+        "please", "tell", "me", "maga", "beta", "amma", "maa",
+    }
+    search_tokens = [tok for tok in q.replace("?", " ").replace(",", " ").split() if len(tok) >= 3 and tok not in generic_tokens]
+
+    candidates = active
+    if search_tokens:
+        matched = [
+            r for r in active
+            if any(
+                tok in f"{r.medicine_name or ''} {r.title or ''}".lower()
+                for tok in search_tokens
+            )
+        ]
+        if matched:
+            candidates = matched
+
+    # Group candidates by normalized medicine label to distinguish conflicts vs multiple distinct medicines.
+    def _med_key(r: Reminder) -> str:
+        return (r.medicine_name or r.title or "").strip().lower()
+
+    confirmed = [
+        r for r in candidates
+        if r.prescription_confirmed and (r.prescribed_dosage or r.tablet_quantity)
+    ]
+
+    # Check conflicts across ANY active matching records sharing the same medicine name.
+    by_name: dict[str, list[Reminder]] = {}
+    for r in candidates:
+        by_name.setdefault(_med_key(r), []).append(r)
+
+    for key, group in by_name.items():
+        if len(group) > 1:
+            dosages = {(g.prescribed_dosage or "").strip().lower() for g in group if (g.prescribed_dosage or "").strip()}
+            quantities = {(g.tablet_quantity or "").strip().lower() for g in group if (g.tablet_quantity or "").strip()}
+            timings = {(g.meal_timing or "").strip().lower() for g in group if (g.meal_timing or "").strip()}
+            if len(dosages) > 1 or len(quantities) > 1 or len(timings) > 1:
+                return MedicationInstructionOut(
+                    status="conflicting",
+                    safe_to_repeat=False,
+                    medicine_name=group[0].medicine_name or group[0].title,
+                    message="Conflicting medication instructions were found. Please check your prescription or ask your doctor or pharmacist.",
+                )
+
+    if not confirmed:
+        return MedicationInstructionOut(
+            status="missing",
+            safe_to_repeat=False,
+            message="No confirmed dosage or tablet instructions are recorded here.",
+        )
+
+    confirmed_names = {_med_key(r) for r in confirmed}
+    if len(confirmed_names) > 1:
+        return MedicationInstructionOut(
+            status="ambiguous",
+            safe_to_repeat=False,
+            message="Multiple medicines are scheduled. Please say which medicine you are asking about.",
+        )
+
+    # All confirmed candidates belong to the same medicine and do not conflict.
+    chosen = confirmed[0]
+    parts: list[str] = []
+    label = chosen.medicine_name or chosen.title
+    parts.append(f"Recorded instructions for {label}:")
+    if chosen.tablet_quantity:
+        parts.append(chosen.tablet_quantity)
+    if chosen.prescribed_dosage:
+        parts.append(chosen.prescribed_dosage)
+    if chosen.meal_timing == "before_food":
+        parts.append("take before food")
+    elif chosen.meal_timing == "after_food":
+        parts.append("take after food")
+    elif chosen.meal_timing == "with_food":
+        parts.append("take with food")
+    if chosen.prescription_instructions:
+        parts.append(chosen.prescription_instructions)
+
+    return MedicationInstructionOut(
+        status="confirmed",
+        safe_to_repeat=True,
+        medicine_name=chosen.medicine_name or chosen.title,
+        prescribed_dosage=chosen.prescribed_dosage,
+        tablet_quantity=chosen.tablet_quantity,
+        meal_timing=chosen.meal_timing,
+        prescription_instructions=chosen.prescription_instructions,
+        reminder_id=chosen.id,
+        title=chosen.title,
+        message=" ".join(parts),
     )
 
 
@@ -662,6 +793,33 @@ def list_reminders(
     return [_reminder_out(db, r, include_events=True) for r in rows]
 
 
+@router.get("/reminders/medication-instructions", response_model=MedicationInstructionOut)
+def get_medication_instructions(
+    mother_id: uuid.UUID,
+    query: str | None = Query(default=None, max_length=200),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    role = require_mother_or_authorized_son(db, user, mother_id)
+    if role == "son":
+        consent = get_consent_map(db, mother_id)
+        if not consent.get("reminder_status_sharing", True):
+            raise HTTPException(
+                status_code=403,
+                detail="Mother has disabled reminder status sharing.",
+            )
+    rows = db.execute(
+        select(Reminder)
+        .where(
+            Reminder.mother_id == mother_id,
+            Reminder.category == "medication",
+            Reminder.status.not_in(("cancelled", "paused")),
+        )
+        .order_by(Reminder.scheduled_at.asc())
+    ).scalars().all()
+    return _evaluate_medication_instructions(rows, query=query)
+
+
 @router.get("/reminders/due", response_model=list[ReminderOut])
 def list_due_reminders(
     mother_id: uuid.UUID,
@@ -700,6 +858,12 @@ def create_reminder(
         recurrence_rule=payload.recurrence_rule,
         status="scheduled",
         next_delivery_at=scheduled_utc,
+        medicine_name=_clean_optional_text(payload.medicine_name),
+        prescribed_dosage=_clean_optional_text(payload.prescribed_dosage),
+        tablet_quantity=_clean_optional_text(payload.tablet_quantity),
+        meal_timing=payload.meal_timing,
+        prescription_confirmed=bool(payload.prescription_confirmed),
+        prescription_instructions=_clean_optional_text(payload.prescription_instructions),
         created_at=now,
         updated_at=now,
     )
@@ -769,6 +933,18 @@ def update_reminder(
         reminder.timezone = payload.timezone
     if payload.recurrence_rule is not None:
         reminder.recurrence_rule = payload.recurrence_rule
+    if "medicine_name" in payload.model_fields_set:
+        reminder.medicine_name = _clean_optional_text(payload.medicine_name)
+    if "prescribed_dosage" in payload.model_fields_set:
+        reminder.prescribed_dosage = _clean_optional_text(payload.prescribed_dosage)
+    if "tablet_quantity" in payload.model_fields_set:
+        reminder.tablet_quantity = _clean_optional_text(payload.tablet_quantity)
+    if "meal_timing" in payload.model_fields_set:
+        reminder.meal_timing = payload.meal_timing
+    if payload.prescription_confirmed is not None:
+        reminder.prescription_confirmed = bool(payload.prescription_confirmed)
+    if "prescription_instructions" in payload.model_fields_set:
+        reminder.prescription_instructions = _clean_optional_text(payload.prescription_instructions)
     reminder.updated_at = datetime.now(UTC)
     db.add(
         ReminderEvent(
@@ -881,20 +1057,28 @@ def record_reminder_voice_event(
     summary_map = {
         "reminder.delivered": f"Delivered reminder: {reminder.title}",
         "reminder.acknowledged": f"Mother acknowledged: {reminder.title}",
+        "reminder.medicine_taken": f"Mother confirmed medicine taken: {reminder.title}",
         "reminder.not_completed": f"Mother has not completed: {reminder.title}",
         "reminder.repeat_requested": f"Mother asked to repeat: {reminder.title}",
         "reminder.unable_to_complete": f"Mother cannot complete: {reminder.title}",
     }
 
     if payload.event_type == "reminder.delivered":
-        # CRITICAL RULE: Delivery NEVER marks a reminder acknowledged.
+        # CRITICAL RULE: Delivery NEVER marks a reminder acknowledged or medicine taken.
         reminder.delivery_attempts += 1
         reminder.last_delivered_at = now
         if reminder.status == "scheduled":
             reminder.status = "delivered"
     elif payload.event_type == "reminder.acknowledged":
+        # CRITICAL RULE: Acknowledging a reminder does NOT prove medicine was taken.
         reminder.status = "acknowledged"
         reminder.last_acknowledged_at = now
+        next_occ = _next_occurrence(_utc(reminder.scheduled_at) or now, reminder.recurrence_rule)
+        reminder.next_delivery_at = next_occ
+    elif payload.event_type == "reminder.medicine_taken":
+        reminder.status = "acknowledged"
+        reminder.last_acknowledged_at = reminder.last_acknowledged_at or now
+        reminder.medicine_taken_confirmed_at = now
         next_occ = _next_occurrence(_utc(reminder.scheduled_at) or now, reminder.recurrence_rule)
         reminder.next_delivery_at = next_occ
     elif payload.event_type == "reminder.not_completed":

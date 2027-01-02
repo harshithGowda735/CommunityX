@@ -53,6 +53,13 @@ export type Reminder = {
   delivery_attempts: number;
   last_delivered_at: string | null;
   last_acknowledged_at: string | null;
+  medicine_name?: string | null;
+  prescribed_dosage?: string | null;
+  tablet_quantity?: string | null;
+  meal_timing?: "before_food" | "after_food" | "with_food" | null;
+  prescription_confirmed?: boolean;
+  prescription_instructions?: string | null;
+  medicine_taken_confirmed_at?: string | null;
   created_at: string;
   updated_at: string;
   events: ReminderEvent[];

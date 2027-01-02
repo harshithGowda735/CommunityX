@@ -17,8 +17,8 @@ SENSITIVE_KEYWORDS = ("otp", "password", "pin", "cvv", "bank account", "upi", "a
 def classify_reminder_response(text: str) -> str | None:
     """Map mother's spoken utterance to a structured reminder event type.
 
-    Never returns reminder.acknowledged automatically on delivery; only on
-    explicit acknowledgement wording from the mother.
+    Never returns reminder.acknowledged or reminder.medicine_taken automatically
+    on delivery; only on explicit wording from the mother.
     """
     normalized = text.strip().lower()
     if any(p in normalized for p in ("repeat", "say that again", "say again", "pardon", "again please")):
@@ -27,9 +27,237 @@ def classify_reminder_response(text: str) -> str | None:
         return "reminder.unable_to_complete"
     if any(p in normalized for p in ("not yet", "haven't", "have not", "didn't", "did not", "not done", "not completed")):
         return "reminder.not_completed"
+    if any(
+        p in normalized
+        for p in (
+            "took my medicine",
+            "took the medicine",
+            "took the tablet",
+            "took my tablet",
+            "swallowed the tablet",
+            "medicine taken",
+            "ಮಾತ್ರೆ ತೆಗೆದುಕೊಂಡೆ",
+            "ಔಷಧಿ ತೆಗೆದುಕೊಂಡೆ",
+            "दवाई खा ली",
+            "गोली खा ली",
+            "dawai kha li",
+        )
+    ):
+        return "reminder.medicine_taken"
     if any(p in normalized for p in ("done", "completed", "finished", "i took it", "i drank", "i ate", "yes i did", "acknowledged", "okay done")):
         return "reminder.acknowledged"
     return None
+
+
+def detect_medication_safety_intent(text: str) -> str | None:
+    """Detect medication mistake reports or dosage/tablet questions deterministically.
+
+    Returns "mistake", "dosage_query", or None.
+    """
+    low = text.strip().lower()
+    mistake_patterns = (
+        "wrong medicine",
+        "wrong tablet",
+        "took two",
+        "took double",
+        "double dose",
+        "overdose",
+        "too many tablets",
+        "took twice",
+        "took extra",
+        "mistake with my medicine",
+        "mixed up my medicine",
+        "ತಪ್ಪು ಮಾತ್ರೆ",
+        "ಎರಡು ಮಾತ್ರೆ",
+        "गलत दवाई",
+        "गलत गोली",
+        "दो बार खा ली",
+        "ज्यादा गोली",
+    )
+    if any(p in low for p in mistake_patterns):
+        return "mistake"
+
+    dosage_patterns = (
+        "how many tablet",
+        "how many pill",
+        "how much medicine",
+        "how much dose",
+        "what is the dosage",
+        "what is my dosage",
+        "which tablet",
+        "should i double",
+        "should i skip",
+        "before or after food",
+        "tablet for sugar",
+        "tablet for bp",
+        "ಎಷ್ಟು ಮಾತ್ರೆ",
+        "ಮಾತ್ರೆ ಎಷ್ಟು",
+        "ಊಟಕ್ಕೆ ಮೊದಲು",
+        "कितनी गोली",
+        "कितनी दवाई",
+        "डोज़",
+        "kitni goli",
+    )
+    if any(p in low for p in dosage_patterns):
+        return "dosage_query"
+    return None
+
+
+def format_medication_mistake_response(lang: str = "en-IN", caregiver_name: str | None = None) -> str:
+    who = caregiver_name or "your son"
+    if lang == "kn-IN":
+        return (
+            "ಅಮ್ಮ, ದಯವಿಟ್ಟು ತಕ್ಷಣ ನಿಮ್ಮ ವೈದ್ಯರು, ಔಷಧಿಕಾರರು ಅಥವಾ ತುರ್ತು ವೈದ್ಯಕೀಯ ಸಹಾಯವನ್ನು ಸಂಪರ್ಕಿಸಿ. "
+            f"ನೀವೇ ಇನ್ನೊಂದು ಮಾತ್ರೆ ತೆಗೆದುಕೊಳ್ಳಬೇಡಿ ಅಥವಾ ತಪ್ಪಿಸಬೇಡಿ. ನಾನು {who} ಅವರನ್ನು ಸಂಪರ್ಕಿಸಲು ಸಹಾಯ ಮಾಡಬಲ್ಲೆ."
+        )
+    if lang == "hi-IN":
+        return (
+            "माँ, कृपया तुरंत अपने डॉक्टर, फार्मासिस्ट या आपातकालीन चिकित्सा सहायता से संपर्क करें। "
+            f"अपने आप कोई अतिरिक्त दवाई न लें और न ही छोड़ें। मैं {who} से संपर्क करने में आपकी मदद कर सकती हूँ।"
+        )
+    return (
+        "Maa, please contact your doctor, pharmacist, or urgent medical support right away. "
+        f"Do not take an extra dose or skip your next dose on your own. I can also help you contact {who}."
+    )
+
+
+def format_dosage_response(
+    lookup: dict[str, Any] | None,
+    lang: str = "en-IN",
+    caregiver_name: str | None = None,
+) -> str:
+    """Speak only confirmed, unambiguous, non-conflicting medication instructions."""
+    who = caregiver_name or "your son"
+    if lookup and lookup.get("status") == "confirmed" and lookup.get("safe_to_repeat"):
+        label = lookup.get("medicine_name") or lookup.get("title") or "your medicine"
+        qty = (lookup.get("tablet_quantity") or "").strip()
+        dosage = (lookup.get("prescribed_dosage") or "").strip()
+        meal = lookup.get("meal_timing")
+        extra = (lookup.get("prescription_instructions") or "").strip()
+        if lang == "kn-IN":
+            parts = [f"ಅಮ್ಮ, ನಿಮ್ಮ ದಾಖಲಾದ {label} ಸೂಚನೆಗಳು ಹೀಗಿವೆ:"]
+            if qty:
+                parts.append(qty)
+            if dosage:
+                parts.append(dosage)
+            if meal == "before_food":
+                parts.append("ಊಟಕ್ಕೆ ಮೊದಲು ತೆಗೆದುಕೊಳ್ಳಿ")
+            elif meal == "after_food":
+                parts.append("ಊಟದ ನಂತರ ತೆಗೆದುಕೊಳ್ಳಿ")
+            elif meal == "with_food":
+                parts.append("ಊಟದ ಜೊತೆ ತೆಗೆದುಕೊಳ್ಳಿ")
+            if extra:
+                parts.append(extra)
+            parts.append("ಸಂದೇಹವಿದ್ದರೆ ದಯವಿಟ್ಟು ನಿಮ್ಮ ಪ್ರಿಸ್ಕ್ರಿಪ್ಷನ್ ಪರಿಶೀಲಿಸಿ.")
+            return " ".join(parts)
+        if lang == "hi-IN":
+            parts = [f"माँ, आपकी {label} की दर्ज जानकारी इस प्रकार है:"]
+            if qty:
+                parts.append(qty)
+            if dosage:
+                parts.append(dosage)
+            if meal == "before_food":
+                parts.append("खाना खाने से पहले लें")
+            elif meal == "after_food":
+                parts.append("खाना खाने के बाद लें")
+            elif meal == "with_food":
+                parts.append("खाना खाने के साथ लें")
+            if extra:
+                parts.append(extra)
+            parts.append("कोई संदेह हो तो कृपया अपना पर्चा देखें।")
+            return " ".join(parts)
+        parts = [f"Maa, your confirmed reminder for {label} says:"]
+        if qty:
+            parts.append(f"{qty}.")
+        if dosage:
+            parts.append(f"Dosage: {dosage}.")
+        if meal == "before_food":
+            parts.append("Take it before food.")
+        elif meal == "after_food":
+            parts.append("Take it after food.")
+        elif meal == "with_food":
+            parts.append("Take it with food.")
+        if extra:
+            parts.append(extra)
+        parts.append("If anything feels unclear, please check your prescription or ask your doctor.")
+        return " ".join(parts)
+
+    if lang == "kn-IN":
+        return (
+            "ಅಮ್ಮ, ಇಲ್ಲಿ ನಿಮ್ಮ ದೃಢಪಡಿಸಿದ ಮಾತ್ರೆಯ ಸೂಚನೆಗಳು ಇಲ್ಲ. "
+            f"ದಯವಿಟ್ಟು ನಿಮ್ಮ ಪ್ರಿಸ್ಕ್ರಿಪ್ಷನ್ ಪರಿಶೀಲಿಸಿ ಅಥವಾ ವೈದ್ಯರು ಅಥವಾ ಔಷಧಿಕಾರರನ್ನು ಕೇಳಿ. ನಾನು {who} ಅವರನ್ನು ಸಂಪರ್ಕಿಸಲು ಸಹಾಯ ಮಾಡಬಲ್ಲೆ."
+        )
+    if lang == "hi-IN":
+        return (
+            "माँ, मेरे पास आपकी पुष्टि की हुई गोली की जानकारी नहीं है। "
+            f"कृपया अपना पर्चा देखें या अपने डॉक्टर या फार्मासिस्ट से पूछें। मैं {who} से संपर्क करने में आपकी मदद कर सकती हूँ।"
+        )
+    return (
+        "Maa, I don't have your confirmed tablet instructions here. "
+        f"Please check your prescription or ask your doctor or pharmacist. I can also help you contact {who}."
+    )
+
+
+def format_reminder_greeting(
+    reminder: dict[str, Any],
+    *,
+    caller: str | None = None,
+    lang: str = "en-IN",
+) -> str:
+    """Format a gentle reminder greeting without assuming meal timing or unconfirmed dosage."""
+    title = (reminder.get("title") or "your reminder").strip()
+    desc = (reminder.get("description") or "").strip()
+    is_med = reminder.get("category") == "medication"
+    meal_timing = reminder.get("meal_timing") if is_med else None
+    confirmed_rx = bool(reminder.get("prescription_confirmed")) if is_med else False
+    qty = (reminder.get("tablet_quantity") or "").strip() if confirmed_rx else ""
+    dosage = (reminder.get("prescribed_dosage") or "").strip() if confirmed_rx else ""
+    rx_notes = (reminder.get("prescription_instructions") or "").strip() if confirmed_rx else ""
+    med_label = (reminder.get("medicine_name") or title).strip() if is_med else title
+
+    if is_med:
+        meal_en = {
+            "before_food": " Your reminder says to take it before food.",
+            "after_food": " Your reminder says to take it after food.",
+            "with_food": " Your reminder says to take it with food.",
+        }.get(meal_timing or "", "")
+        meal_kn = {
+            "before_food": " ನಿಮ್ಮ ಜ್ಞಾಪನೆಯ ಪ್ರಕಾರ ಊಟಕ್ಕೆ ಮೊದಲು ತೆಗೆದುಕೊಳ್ಳಬೇಕು.",
+            "after_food": " ನಿಮ್ಮ ಜ್ಞಾಪನೆಯ ಪ್ರಕಾರ ಊಟದ ನಂತರ ತೆಗೆದುಕೊಳ್ಳಬೇಕು.",
+            "with_food": " ನಿಮ್ಮ ಜ್ಞಾಪನೆಯ ಪ್ರಕಾರ ಊಟದ ಜೊತೆ ತೆಗೆದುಕೊಳ್ಳಬೇಕು.",
+        }.get(meal_timing or "", "")
+        meal_hi = {
+            "before_food": " आपकी जानकारी के अनुसार इसे खाना खाने से पहले लेना है।",
+            "after_food": " आपकी जानकारी के अनुसार इसे खाना खाने के बाद लेना है।",
+            "with_food": " आपकी जानकारी के अनुसार इसे खाना खाने के साथ लेना है।",
+        }.get(meal_timing or "", "")
+
+        rx_bits = " ".join(x for x in (qty, dosage, rx_notes) if x)
+        rx_tail = f" {rx_bits}." if rx_bits else ""
+        if lang == "kn-IN":
+            return f"ನಮಸ್ಕಾರ ಅಮ್ಮ... ನಿಮ್ಮ ಔಷಧಿಯ ಸಮಯವಾಗಿದೆ: {med_label}.{meal_kn}{rx_tail} ತೆಗೆದುಕೊಂಡರೆ ದಯವಿಟ್ಟು ತಿಳಿಸಿ."
+        if lang == "hi-IN":
+            return f"नमस्ते माँ... आपकी दवाई का समय हो गया है: {med_label}.{meal_hi}{rx_tail} ले लेने पर कृपया बता दीजिए।"
+        return f"Maa, it's time for your medicine: {med_label}.{meal_en}{rx_tail} Please let me know once you have taken it or if you want me to repeat."
+
+    detail = f" {desc}" if desc else ""
+    if lang == "kn-IN":
+        if caller:
+            return f"ನಮಸ್ಕಾರ ಅಮ್ಮ... ಇದು {caller} ಪರವಾಗಿ ನೆನಪಿಸುವುದು: {title}.{detail} ನೀವು ಮಾಡಿದ್ದರೆ ದಯವಿಟ್ಟು ತಿಳಿಸಿ."
+        return f"ನಮಸ್ಕಾರ ಅಮ್ಮ... ನಿಮಗೊಂದು ನೆನಪಿಸುವಿಕೆ ಇದೆ: {title}.{detail} ನೀವು ಮಾಡಿದ್ದರೆ ದಯವಿಟ್ಟು ತಿಳಿಸಿ."
+    if lang == "hi-IN":
+        if caller:
+            return f"नमस्ते माँ... यह {caller} की तरफ से याद दिलाना है: {title}.{detail} हो जाए तो कृपया बता दीजिए।"
+        return f"नमस्ते माँ... आपके लिए एक याद दिलाना है: {title}.{detail} हो जाए तो कृपया बता दीजिए।"
+    if caller:
+        return (
+            f"Namaskara Amma... This is {caller} calling to remind you: {title}.{detail} "
+            "Please let me know when you have completed it, or ask me to repeat it."
+        )
+    return (
+        f"Namaskara Amma... I have a gentle reminder for you: {title}.{detail} "
+        "Please let me know when you have completed it, or ask me to repeat it."
+    )
 
 
 def is_memory_query(text: str) -> bool:
@@ -172,6 +400,20 @@ class ReminderBackendClient:
                 return r.json() if r.status_code == 200 else []
         except Exception:
             return []
+
+    async def lookup_medication_instructions(self, mother_id: str, query: str) -> dict[str, Any] | None:
+        if not self.enabled or not mother_id:
+            return None
+        try:
+            async with httpx.AsyncClient(timeout=5) as client:
+                r = await client.get(
+                    f"{self.base_url}/api/v1/reminders/medication-instructions",
+                    params={"mother_id": mother_id, "query": query},
+                    headers=self._headers(),
+                )
+                return r.json() if r.status_code == 200 else None
+        except Exception:
+            return None
 
     async def emit_event(
         self,
@@ -644,25 +886,10 @@ class SakhieBrain(Brain):
                 f"Please do not open links, download files, or share any OTP or PIN.{follow}"
             )
         if self._active_reminder:
-            title = self._active_reminder.get("title", "your reminder")
-            desc = self._active_reminder.get("description") or ""
-            detail = f" {desc}" if desc else ""
-            if self._current_tts_lang == "kn-IN":
-                if caller:
-                    return f"ನಮಸ್ಕಾರ ಅಮ್ಮ... ಇದು {caller} ಪರವಾಗಿ ನೆನಪಿಸುವುದು: {title}.{detail} ನೀವು ಮಾಡಿದ್ದರೆ ದಯವಿಟ್ಟು ತಿಳಿಸಿ."
-                return f"ನಮಸ್ಕಾರ ಅಮ್ಮ... ನಿಮಗೊಂದು ನೆನಪಿಸುವಿಕೆ ಇದೆ: {title}.{detail} ನೀವು ಮಾಡಿದ್ದರೆ ದಯವಿಟ್ಟು ತಿಳಿಸಿ."
-            if self._current_tts_lang == "hi-IN":
-                if caller:
-                    return f"नमस्ते माँ... यह {caller} की तरफ से याद दिलाना है: {title}.{detail} हो जाए तो कृपया बता दीजिए।"
-                return f"नमस्ते माँ... आपके लिए एक याद दिलाना है: {title}.{detail} हो जाए तो कृपया बता दीजिए।"
-            if caller:
-                return (
-                    f"Namaskara Amma... This is {caller} calling to remind you: {title}.{detail} "
-                    "Please let me know when you have completed it, or ask me to repeat it."
-                )
-            return (
-                f"Namaskara Amma... I have a gentle reminder for you: {title}.{detail} "
-                "Please let me know when you have completed it, or ask me to repeat it."
+            return format_reminder_greeting(
+                self._active_reminder,
+                caller=caller,
+                lang=self._current_tts_lang,
             )
         if caller:
             if self._current_tts_lang == "kn-IN":
@@ -716,6 +943,33 @@ class SakhieBrain(Brain):
 
         # Keep TTS strictly in Maa's selected preferred language (en-IN / kn-IN / hi-IN)
         print(f"[brain] tts_lang={self._current_tts_lang}", flush=True)
+
+        # Deterministic medical safety boundary (ALWAYS runs before LLM routing so an LLM can never invent dosage)
+        med_intent = detect_medication_safety_intent(message.text)
+        if med_intent == "mistake":
+            self._idle_prompt_sent = False
+            yield SpeechChunk(
+                format_medication_mistake_response(
+                    self._current_tts_lang,
+                    caregiver_name=self._caregiver_name,
+                )
+            )
+            return
+        if med_intent == "dosage_query":
+            self._idle_prompt_sent = False
+            lookup = None
+            if self._mother_id and self.backend.enabled:
+                lookup = await self.backend.lookup_medication_instructions(
+                    self._mother_id, message.text
+                )
+            yield SpeechChunk(
+                format_dosage_response(
+                    lookup,
+                    self._current_tts_lang,
+                    caregiver_name=self._caregiver_name,
+                )
+            )
+            return
 
         # 0. Multilingual LLM Tool Router (Groq) when GROQ_API_KEY is configured
         self._idle_prompt_sent = False
@@ -1005,13 +1259,24 @@ class SakhieBrain(Brain):
                 yield SpeechChunk(spoken or f"Would you like me to prepare a call request to {who}? I will only do that after you confirm.")
                 return
 
-            if action in ("reminder.acknowledged", "reminder.not_completed", "reminder.repeat_requested", "reminder.unable_to_complete") and self._active_reminder:
+            if action in ("reminder.acknowledged", "reminder.medicine_taken", "reminder.not_completed", "reminder.repeat_requested", "reminder.unable_to_complete") and self._active_reminder:
                 rem_id = str(self._active_reminder["id"])
                 title = self._active_reminder.get("title", "your reminder")
                 await self.backend.emit_event(rem_id, action, note=f"Mother said: {message.text}")
-                if action in ("reminder.acknowledged", "reminder.unable_to_complete"):
+                if action in ("reminder.acknowledged", "reminder.medicine_taken", "reminder.unable_to_complete"):
                     self._active_reminder = None
                 yield SpeechChunk(spoken or f"Okay Amma, I have updated {title} for {who}.")
+                return
+
+            if action == "medication.mistake_report":
+                yield SpeechChunk(format_medication_mistake_response(self._current_tts_lang, caregiver_name=self._caregiver_name))
+                return
+
+            if action == "medication.dosage_query":
+                lookup = None
+                if self._mother_id and self.backend.enabled:
+                    lookup = await self.backend.lookup_medication_instructions(self._mother_id, message.text)
+                yield SpeechChunk(format_dosage_response(lookup, self._current_tts_lang, caregiver_name=self._caregiver_name))
                 return
 
             if action == "memory.confirm" and self._pending_memory:
@@ -1085,11 +1350,19 @@ class SakhieBrain(Brain):
                     note=f"Mother said: {message.text}",
                 )
                 if event_type == "reminder.repeat_requested":
-                    desc = self._active_reminder.get("description") or ""
-                    yield SpeechChunk(f"Of course Amma... The reminder from {who} is: {title}. {desc}".strip())
+                    yield SpeechChunk(
+                        format_reminder_greeting(
+                            self._active_reminder,
+                            caller=self._caregiver_name,
+                            lang=self._current_tts_lang,
+                        )
+                    )
+                elif event_type == "reminder.medicine_taken":
+                    self._active_reminder = None
+                    yield SpeechChunk(f"Thank you Amma... I have noted that you confirmed taking {title} for {who}.")
                 elif event_type == "reminder.acknowledged":
                     self._active_reminder = None
-                    yield SpeechChunk(f"Thank you Amma... I will let {who} know that you completed {title}.")
+                    yield SpeechChunk(f"Thank you Amma... I will let {who} know that you acknowledged {title}.")
                 elif event_type == "reminder.not_completed":
                     yield SpeechChunk(f"That is completely okay Amma... I will gently let {who} know you have not completed {title} yet.")
                 elif event_type == "reminder.unable_to_complete":
