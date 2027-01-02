@@ -7,7 +7,10 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import androidx.core.app.NotificationCompat
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -20,15 +23,23 @@ import java.util.concurrent.Executors
 /**
  * Fires scheduled son-managed reminders even when the Sakhie UI is closed.
  *
- * Delivers an accessible notification with 3 explicit response buttons and
- * optional local TextToSpeech. Never marks a reminder acknowledged merely
- * because it was posted or spoken.
+ * - Delivers an accessible notification with explicit response buttons.
+ * - Speaks the reminder aloud in Maa's selected language (kn-IN / hi-IN / en-IN)
+ *   using goAsync() + a strong TTS reference so Android never kills TTS early.
+ * - Only mentions meal timing or dosage when explicitly configured/confirmed.
+ * - Never marks a reminder acknowledged or medicine taken merely because it fired.
  */
 class ReminderAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val reminderId = intent.getStringExtra("reminder_id") ?: return
         val title = intent.getStringExtra("title") ?: "Your reminder"
         val description = intent.getStringExtra("description").orEmpty()
+        val category = intent.getStringExtra("category") ?: "custom"
+        val medicineName = intent.getStringExtra("medicine_name").orEmpty()
+        val mealTiming = intent.getStringExtra("meal_timing").orEmpty()
+        val rxConfirmed = intent.getBooleanExtra("prescription_confirmed", false)
+        val tabletQty = intent.getStringExtra("tablet_quantity").orEmpty()
+        val dosage = intent.getStringExtra("prescribed_dosage").orEmpty()
 
         val deliveredKey = "delivered_alarm_${reminderId}"
         val dedupePrefs = context.getSharedPreferences("sakhie_reminder_alarms", Context.MODE_PRIVATE)
@@ -37,16 +48,83 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
         }
         dedupePrefs.edit().putBoolean(deliveredKey, true).apply()
 
-        postReminderNotification(context, reminderId, title, description)
+        val pairingPrefs = context.getSharedPreferences("sakhie_pairing", Context.MODE_PRIVATE)
+        val prefLang = pairingPrefs.getString("preferred_language", "en-IN") ?: "en-IN"
+
+        val spokenText = buildSpokenReminder(
+            lang = prefLang,
+            title = title,
+            description = description,
+            category = category,
+            medicineName = medicineName,
+            mealTiming = mealTiming,
+            rxConfirmed = rxConfirmed,
+            tabletQty = tabletQty,
+            dosage = dosage,
+        )
+
+        postReminderNotification(context, reminderId, title, if (description.isNotBlank()) description else spokenText)
         reportDeliveryEvent(context, reminderId, "reminder.delivered", "Notification posted by AlarmManager")
-        speakLocally(context.applicationContext, "Maa, it is time for your $title reminder.")
+
+        val pendingResult = goAsync()
+        speakLocally(context.applicationContext, spokenText, prefLang, pendingResult)
+    }
+
+    private fun buildSpokenReminder(
+        lang: String,
+        title: String,
+        description: String,
+        category: String,
+        medicineName: String,
+        mealTiming: String,
+        rxConfirmed: Boolean,
+        tabletQty: String,
+        dosage: String,
+    ): String {
+        val isMed = category == "medication"
+        val label = if (isMed && medicineName.isNotBlank()) medicineName else title
+        if (isMed) {
+            val mealLine = when (lang) {
+                "kn-IN" -> when (mealTiming) {
+                    "before_food" -> " ನಿಮ್ಮ ಜ್ಞಾಪನೆಯ ಪ್ರಕಾರ ಊಟಕ್ಕೆ ಮೊದಲು ತೆಗೆದುಕೊಳ್ಳಬೇಕು."
+                    "after_food" -> " ನಿಮ್ಮ ಜ್ಞಾಪನೆಯ ಪ್ರಕಾರ ಊಟದ ನಂತರ ತೆಗೆದುಕೊಳ್ಳಬೇಕು."
+                    "with_food" -> " ನಿಮ್ಮ ಜ್ಞಾಪನೆಯ ಪ್ರಕಾರ ಊಟದ ಜೊತೆ ತೆಗೆದುಕೊಳ್ಳಬೇಕು."
+                    else -> ""
+                }
+                "hi-IN" -> when (mealTiming) {
+                    "before_food" -> " आपकी जानकारी के अनुसार इसे खाना खाने से पहले लेना है।"
+                    "after_food" -> " आपकी जानकारी के अनुसार इसे खाना खाने के बाद लेना है।"
+                    "with_food" -> " आपकी जानकारी के अनुसार इसे खाना खाने के साथ लेना है।"
+                    else -> ""
+                }
+                else -> when (mealTiming) {
+                    "before_food" -> " Your reminder says to take it before food."
+                    "after_food" -> " Your reminder says to take it after food."
+                    "with_food" -> " Your reminder says to take it with food."
+                    else -> ""
+                }
+            }
+            val rxBits = if (rxConfirmed) listOf(tabletQty, dosage).filter { it.isNotBlank() }.joinToString(" ") else ""
+            val rxTail = if (rxBits.isNotBlank()) " $rxBits." else ""
+            return when (lang) {
+                "kn-IN" -> "ಅಮ್ಮ, ನಿಮ್ಮ ಔಷಧಿಯ ಸಮಯವಾಗಿದೆ: $label.$mealLine$rxTail"
+                "hi-IN" -> "माँ, आपकी दवाई का समय हो गया है: $label.$mealLine$rxTail"
+                else -> "Maa, it's time for your medicine: $label.$mealLine$rxTail"
+            }
+        }
+        val extra = if (description.isNotBlank()) " $description" else ""
+        return when (lang) {
+            "kn-IN" -> "ಅಮ್ಮ, ನಿಮಗೊಂದು ನೆನಪಿಸುವಿಕೆ ಇದೆ: $label.$extra"
+            "hi-IN" -> "माँ, आपके लिए एक याद दिलाना है: $label.$extra"
+            else -> "Maa, it is time for your $label reminder.$extra"
+        }
     }
 
     private fun postReminderNotification(
         context: Context,
         reminderId: String,
         title: String,
-        description: String,
+        body: String,
     ) {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -57,7 +135,7 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
             )
             nm.createNotificationChannel(channel)
         }
-        val bodyText = if (description.isNotBlank()) "$title — $description" else title
+        val bodyText = if (body.isNotBlank()) "$title — $body" else title
 
         val openAppIntent = Intent(context, MainActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -133,20 +211,71 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
         }
     }
 
-    private fun speakLocally(appContext: Context, utterance: String) {
+    private fun speakLocally(
+        appContext: Context,
+        utterance: String,
+        prefLang: String,
+        pendingResult: PendingResult,
+    ) {
+        var finished = false
+        val mainHandler = Handler(Looper.getMainLooper())
+        fun complete() {
+            if (finished) return
+            finished = true
+            try {
+                activeTts?.stop()
+                activeTts?.shutdown()
+            } catch (_: Exception) {
+            }
+            activeTts = null
+            try {
+                pendingResult.finish()
+            } catch (_: Exception) {
+            }
+        }
+
+        // Safety cap so broadcast receiver always finishes cleanly
+        mainHandler.postDelayed({ complete() }, 9_000L)
+
         try {
-            var tts: TextToSpeech? = null
-            tts = TextToSpeech(appContext) { status ->
-                if (status == TextToSpeech.SUCCESS) {
-                    tts?.language = Locale("en", "IN")
-                    tts?.speak(utterance, TextToSpeech.QUEUE_FLUSH, null, "sakhie_rem_${System.currentTimeMillis()}")
+            val locale = when (prefLang) {
+                "kn-IN" -> Locale.forLanguageTag("kn-IN")
+                "hi-IN" -> Locale.forLanguageTag("hi-IN")
+                else -> Locale.forLanguageTag("en-IN")
+            }
+            activeTts = TextToSpeech(appContext) { status ->
+                if (status != TextToSpeech.SUCCESS) {
+                    complete()
+                    return@TextToSpeech
                 }
+                val tts = activeTts ?: run {
+                    complete()
+                    return@TextToSpeech
+                }
+                val res = tts.setLanguage(locale)
+                if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
+                    tts.setLanguage(Locale.forLanguageTag("en-IN"))
+                }
+                tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                    override fun onStart(utteranceId: String?) {}
+                    override fun onDone(utteranceId: String?) {
+                        mainHandler.post { complete() }
+                    }
+                    @Deprecated("Deprecated in Java")
+                    override fun onError(utteranceId: String?) {
+                        mainHandler.post { complete() }
+                    }
+                })
+                tts.speak(utterance, TextToSpeech.QUEUE_FLUSH, null, "sakhie_rem_${System.currentTimeMillis()}")
             }
         } catch (_: Exception) {
+            complete()
         }
     }
 
     companion object {
         const val CHANNEL_ID = "sakhie_scheduled_reminders"
+        @Volatile
+        private var activeTts: TextToSpeech? = null
     }
 }
