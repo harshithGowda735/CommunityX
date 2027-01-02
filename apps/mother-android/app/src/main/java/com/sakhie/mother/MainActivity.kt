@@ -118,6 +118,7 @@ class MainActivity : ComponentActivity() {
         val motherToken = mutableStateOf(prefs.getString("mother_token", null))
         val motherName = mutableStateOf(prefs.getString("mother_name", "Amma") ?: "Amma")
         val selectedLanguage = mutableStateOf(prefs.getString("preferred_language", "kn-IN") ?: "kn-IN")
+        val selectedCharacter = mutableStateOf(prefs.getString("avatar_character", DEFAULT_AVATAR_CHARACTER) ?: DEFAULT_AVATAR_CHARACTER)
         val statusText = mutableStateOf(
             caregiverName.value?.let { "Ready to talk with $it" } ?: "Tap below to scan your family QR code"
         )
@@ -133,9 +134,9 @@ class MainActivity : ComponentActivity() {
 
         voiceClient = VoqalizeClient(this, VoqalizeOptions())
         val avatarState = mutableStateOf(MagaAvatarState.IDLE)
-        // Preload default Voqalize avatar assets so the companion appears immediately on connect
+        // Preload selected Voqalize avatar assets so the companion appears immediately on connect
         try {
-            AvatarView.preload(this, DEFAULT_AVATAR_CHARACTER)
+            AvatarView.preload(this, selectedCharacter.value)
         } catch (_: Exception) {
         }
 
@@ -235,6 +236,15 @@ class MainActivity : ComponentActivity() {
                         HomeScreen(
                             voiceClient = voiceClient,
                             avatarState = avatarState.value,
+                            selectedCharacter = selectedCharacter.value,
+                            onSelectCharacter = { ch ->
+                                selectedCharacter.value = ch
+                                prefs.edit().putString("avatar_character", ch).apply()
+                                try {
+                                    AvatarView.preload(this@MainActivity, ch)
+                                } catch (_: Exception) {
+                                }
+                            },
                             greeting = greeting,
                             caregiverName = caregiverName.value,
                             statusText = statusText.value,
@@ -819,6 +829,8 @@ private fun timeGreeting(name: String): String {
 private fun HomeScreen(
     voiceClient: VoqalizeClient,
     avatarState: MagaAvatarState,
+    selectedCharacter: String,
+    onSelectCharacter: (String) -> Unit,
     greeting: String,
     caregiverName: String?,
     statusText: String,
@@ -880,13 +892,34 @@ private fun HomeScreen(
             MagaAvatarPanel(
                 voiceClient = voiceClient,
                 isConnected = isConnected,
+                characterName = selectedCharacter,
                 avatarState = when {
                     isConnecting -> MagaAvatarState.THINKING
                     isConnected -> avatarState
                     else -> MagaAvatarState.IDLE
                 },
             )
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                SWITCHABLE_AVATAR_CHARACTERS.take(4).forEach { (id, label) ->
+                    val active = selectedCharacter == id
+                    Surface(
+                        onClick = { onSelectCharacter(id) },
+                        shape = RoundedCornerShape(999.dp),
+                        color = if (active) SakhiePalette.Botanical else SakhiePalette.SurfaceWarm,
+                        border = BorderStroke(1.dp, if (active) SakhiePalette.Botanical else SakhiePalette.BorderWarm),
+                    ) {
+                        Text(
+                            text = label,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            color = if (active) Color.White else SakhiePalette.Ink,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(12.dp))
             Button(
                 onClick = if (isConnected) onEndClick else onTalkClick,
                 enabled = !isConnecting,

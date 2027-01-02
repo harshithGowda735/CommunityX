@@ -2,23 +2,30 @@ package com.sakhie.mother
 
 import android.util.Log
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.sakhie.mother.ui.SakhiePalette
 import com.voqalize.android.VoqalizeClient
@@ -38,12 +45,21 @@ enum class MagaAvatarState {
 
 const val DEFAULT_AVATAR_CHARACTER = "rohan"
 
+val SWITCHABLE_AVATAR_CHARACTERS = listOf(
+    "rohan" to "Rohan",
+    "aditya" to "Aditya",
+    "karthik" to "Karthik",
+    "nikhil" to "Nikhil",
+    "priya" to "Priya",
+    "kavya" to "Kavya",
+)
+
 /**
  * Renders Voqalize's native real-time lip-synced AvatarView bound directly
  * to the existing VoqalizeClient WebRTC session (zero extra video stream or audio path).
  *
- * Clean, uncluttered presentation with zero overlay pills on top of the face.
- * Gracefully falls back to the portrait drawable when offline, loading, or on failure.
+ * Zero overlay pills on the face. No static unrelated portrait — shows the real
+ * Voqalize character selected by the user.
  */
 @Composable
 fun MagaAvatarPanel(
@@ -56,6 +72,11 @@ fun MagaAvatarPanel(
     var avatarDrawing by remember(isConnected, characterName) { mutableStateOf(false) }
     var avatarFailed by remember(isConnected, characterName) { mutableStateOf(false) }
     var activeView by remember { mutableStateOf<AvatarView?>(null) }
+
+    val displayName = remember(characterName) {
+        SWITCHABLE_AVATAR_CHARACTERS.firstOrNull { it.first == characterName }?.second
+            ?: characterName.replaceFirstChar { it.uppercase() }
+    }
 
     DisposableEffect(isConnected, characterName) {
         onDispose {
@@ -86,6 +107,7 @@ fun MagaAvatarPanel(
             modifier = Modifier
                 .fillMaxSize()
                 .clip(RoundedCornerShape(26.dp)),
+            contentAlignment = Alignment.Center,
         ) {
             if (isConnected && !avatarFailed) {
                 AndroidView(
@@ -108,12 +130,31 @@ fun MagaAvatarPanel(
             }
 
             if (!isConnected || !avatarDrawing || avatarFailed) {
-                Image(
-                    painter = painterResource(id = R.drawable.maga_avatar),
-                    contentDescription = "AI companion",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Text(
+                        text = displayName,
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = SakhiePalette.Botanical,
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = when {
+                            avatarFailed -> "Avatar unavailable right now. Voice still works normally."
+                            isConnected -> "Loading live avatar..."
+                            else -> "Tap Talk below to start live lip-sync with $displayName."
+                        },
+                        fontSize = 13.sp,
+                        color = SakhiePalette.Ink.copy(alpha = 0.7f),
+                        textAlign = TextAlign.Center,
+                    )
+                }
             }
         }
     }
