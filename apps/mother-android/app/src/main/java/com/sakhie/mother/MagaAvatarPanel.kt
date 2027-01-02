@@ -120,7 +120,12 @@ fun MagaAvatarPanel(
                 AndroidView(
                     modifier = Modifier.fillMaxSize(),
                     factory = { ctx ->
-                        AvatarView(ctx, voiceClient, characterName).apply {
+                        AvatarView(
+                            context = ctx,
+                            client = voiceClient,
+                            character = characterName,
+                            host = AvatarView.Host.TEXTURE,
+                        ).apply {
                             layoutParams = FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT)
                             onDrawing = { state ->
                                 Log.i("MagaAvatar", "onDrawing char=$characterName state=$state status=${status()}")
