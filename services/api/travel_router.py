@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from db import get_db
 from events import hub
 from models import TravelRequest, User
-from security import get_current_user, record_audit, require_mother_or_authorized_son
+from security import emit_activity, get_current_user, record_audit, require_mother_or_authorized_son
 
 router = APIRouter(prefix="/api/v1/travel", tags=["travel"])
 
@@ -358,6 +358,15 @@ def start_travel_flow(
         resource_id=str(tr.id),
         details={"source": tr.estimate_source, "fare_available": bool(est.get("available"))},
     )
+    emit_activity(
+        db,
+        mother_id=payload.mother_id,
+        voice_session_id=tr.voice_session_id,
+        event_type="travel.requested",
+        summary=f"Requested ride to {tr.destination_name or 'temple'}",
+        consent_key="activity_sharing",
+        details={"travel_id": str(tr.id), "state": tr.state},
+    )
     db.commit()
     db.refresh(tr)
     hub.publish(str(payload.mother_id), "travel.awaiting_confirmation", {"travel_id": str(tr.id)})
@@ -485,6 +494,15 @@ def report_manual_uber_fare(
             "provider": "uber",
         },
     )
+    emit_activity(
+        db,
+        mother_id=tr.mother_id,
+        voice_session_id=tr.voice_session_id,
+        event_type="travel.fare_reported",
+        summary=f"Reported Uber fare: ₹{payload.amount} ({tr.destination_name or 'temple'})",
+        consent_key="activity_sharing",
+        details={"travel_id": str(tr.id), "amount": payload.amount, "source": "user_reported"},
+    )
     db.commit()
     db.refresh(tr)
     hub.publish(str(tr.mother_id), "travel.fare_reported", {"travel_id": str(tr.id), "amount": payload.amount})
@@ -526,6 +544,15 @@ def confirm_booking(
         audit_action = "travel.booking_confirmed"
     tr.updated_at = now
     record_audit(db, actor_id=user.id, action=audit_action, resource_type="travel_request", resource_id=str(tr.id))
+    emit_activity(
+        db,
+        mother_id=tr.mother_id,
+        voice_session_id=tr.voice_session_id,
+        event_type="travel.confirmed",
+        summary=f"Confirmed opening Uber for {tr.destination_name or 'temple'}",
+        consent_key="activity_sharing",
+        details={"travel_id": str(tr.id), "state": tr.state},
+    )
     db.commit()
     db.refresh(tr)
     hub.publish(str(tr.mother_id), f"travel.{tr.state.lower()}", {"travel_id": str(tr.id)})
@@ -574,6 +601,19 @@ def report_user_booking_outcome(
         resource_id=str(tr.id),
         details={"provider_verified": False},
     )
+    emit_activity(
+        db,
+        mother_id=tr.mother_id,
+        voice_session_id=tr.voice_session_id,
+        event_type=f"travel.{tr.user_reported_outcome}",
+        summary=(
+            f"Reported booking Uber ride to {tr.destination_name or 'temple'} (not provider-verified)"
+            if choice == "booked"
+            else f"Reported cancelling Uber ride to {tr.destination_name or 'temple'}"
+        ),
+        consent_key="activity_sharing",
+        details={"travel_id": str(tr.id), "provider_verified": False},
+    )
     db.commit()
     db.refresh(tr)
     hub.publish(str(tr.mother_id), f"travel.{tr.user_reported_outcome}", {"travel_id": str(tr.id)})
@@ -595,8 +635,18 @@ def cancel_travel_flow(
     tr.confirmed_at = None
     tr.updated_at = datetime.now(UTC)
     record_audit(db, actor_id=user.id, action="travel.cancelled", resource_type="travel_request", resource_id=str(tr.id))
+    emit_activity(
+        db,
+        mother_id=tr.mother_id,
+        voice_session_id=tr.voice_session_id,
+        event_type="travel.cancelled",
+        summary=f"Cancelled temple ride request ({tr.destination_name or 'temple'})",
+        consent_key="activity_sharing",
+        details={"travel_id": str(tr.id)},
+    )
     db.commit()
     db.refresh(tr)
+    hub.publish(str(tr.mother_id), "travel.cancelled", {"travel_id": str(tr.id)})
     return _travel_out(tr)
 
 

@@ -240,6 +240,21 @@ def propose_action(
         updated_at=now,
     )
     db.add(action)
+    label = (
+        clean_args.get("package_name")
+        or clean_args.get("query")
+        or clean_args.get("destination")
+        or action.action_type.replace(".", " ")
+    )
+    emit_activity(
+        db,
+        mother_id=payload.mother_id,
+        voice_session_id=payload.voice_session_id,
+        event_type=f"action.{action.action_type}",
+        summary=f"Requested {action.action_type}: {label}",
+        consent_key="activity_sharing",
+        details={"action_id": str(action.id), "action_type": action.action_type, "status": action.status},
+    )
     db.commit()
     db.refresh(action)
     hub.publish(
