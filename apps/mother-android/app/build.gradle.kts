@@ -40,6 +40,7 @@ android {
 
 dependencies {
     implementation("com.voqalize:voqalize-android:0.1.0-beta.1")
+    implementation("com.voqalize:voqalize-avatar:0.1.0-beta.1")
 
     val composeBom = platform("androidx.compose:compose-bom:2024.12.01")
     implementation(composeBom)

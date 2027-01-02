@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useFamily } from "@/components/FamilyProvider";
+import { MeetMagaCard } from "@/components/MeetMagaCard";
 import { StatusBadge, severityTone } from "@/components/StatusBadge";
 import { apiFetch, DashboardSummary, formatInTimezone } from "@/lib/api";
 
@@ -205,6 +206,19 @@ export default function DashboardPage() {
               </p>
             </article>
           </div>
+
+          <MeetMagaCard
+            motherName={summary.mother.display_name}
+            connectionStatus={summary.mother.connection_status}
+            lastSessionLanguage={summary.last_voice_session?.language}
+            lastSessionStatus={summary.last_voice_session?.status}
+            transcriptAllowed={Boolean(summary.consent?.conversation_transcript_sharing)}
+            lastUpdatedText={
+              summary.mother.last_active_at
+                ? formatInTimezone(summary.mother.last_active_at, activeMotherTimezone)
+                : null
+            }
+          />
 
           <ReminderChart
             pending={summary.reminders.pending}

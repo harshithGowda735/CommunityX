@@ -64,7 +64,9 @@ import com.sakhie.mother.actions.AndroidActionGateway
 import com.sakhie.mother.ui.SakhiePalette
 import com.sakhie.mother.ui.SakhieTheme
 import com.voqalize.android.VoqalizeClient
+import com.voqalize.android.VoqalizeEvent
 import com.voqalize.android.VoqalizeOptions
+import com.voqalize.avatar.AvatarView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -130,6 +132,42 @@ class MainActivity : ComponentActivity() {
         val playbackState = mutableStateOf(PlaybackState())
 
         voiceClient = VoqalizeClient(this, VoqalizeOptions())
+        val avatarState = mutableStateOf(MagaAvatarState.IDLE)
+        // Preload Voqalize "rohan" avatar assets so Maga appears immediately on connect
+        try {
+            AvatarView.preload(this, MAGA_AVATAR_CHARACTER)
+        } catch (_: Exception) {
+        }
+
+        // Drive avatar state strictly from real VoqalizeEvent callbacks (no fake animation)
+        lifecycleScope.launch(Dispatchers.Main) {
+            voiceClient.events.collect { event ->
+                when (event) {
+                    is VoqalizeEvent.Ready -> avatarState.value = MagaAvatarState.LISTENING
+                    is VoqalizeEvent.UserStartedSpeaking -> avatarState.value = MagaAvatarState.LISTENING
+                    is VoqalizeEvent.UserStoppedSpeaking -> avatarState.value = MagaAvatarState.THINKING
+                    is VoqalizeEvent.AgentStartedSpeaking -> avatarState.value = MagaAvatarState.SPEAKING
+                    is VoqalizeEvent.AgentStoppedSpeaking -> avatarState.value = MagaAvatarState.LISTENING
+                    is VoqalizeEvent.AgentInterrupted -> avatarState.value = MagaAvatarState.INTERRUPTED
+                    is VoqalizeEvent.AgentStateChanged -> {
+                        avatarState.value = when (event.agentState) {
+                            VoqalizeClient.AgentState.Speaking -> MagaAvatarState.SPEAKING
+                            VoqalizeClient.AgentState.Listening -> MagaAvatarState.LISTENING
+                            else -> avatarState.value
+                        }
+                    }
+                    is VoqalizeEvent.Disconnected -> {
+                        isConnected.value = false
+                        isConnecting.value = false
+                        avatarState.value = MagaAvatarState.DISCONNECTED
+                    }
+                    is VoqalizeEvent.Error -> {
+                        avatarState.value = MagaAvatarState.DISCONNECTED
+                    }
+                    else -> Unit
+                }
+            }
+        }
 
         val micPermission = registerForActivityResult(
             ActivityResultContracts.RequestPermission()
@@ -195,6 +233,8 @@ class MainActivity : ComponentActivity() {
                             .padding(horizontal = 20.dp, vertical = 18.dp),
                     ) {
                         HomeScreen(
+                            voiceClient = voiceClient,
+                            avatarState = avatarState.value,
                             greeting = greeting,
                             caregiverName = caregiverName.value,
                             statusText = statusText.value,
@@ -752,6 +792,10 @@ class MainActivity : ComponentActivity() {
                 status.value = "Ending call..."
                 voiceClient.disconnect()
                 isConnected.value = false
+                try {
+                    AvatarView.preload(this@MainActivity, MAGA_AVATAR_CHARACTER)
+                } catch (_: Exception) {
+                }
                 status.value = caregiverName?.let { "Call ended. Ready for $it" } ?: "Call ended."
             } catch (_: Exception) {
                 isConnected.value = false
@@ -773,6 +817,8 @@ private fun timeGreeting(name: String): String {
 
 @Composable
 private fun HomeScreen(
+    voiceClient: VoqalizeClient,
+    avatarState: MagaAvatarState,
     greeting: String,
     caregiverName: String?,
     statusText: String,
@@ -831,48 +877,48 @@ private fun HomeScreen(
         }
 
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(
+            MagaAvatarPanel(
+                voiceClient = voiceClient,
+                isConnected = isConnected,
+                avatarState = when {
+                    isConnecting -> MagaAvatarState.THINKING
+                    isConnected -> avatarState
+                    else -> MagaAvatarState.IDLE
+                },
+            )
+            Spacer(modifier = Modifier.height(14.dp))
+            Button(
+                onClick = if (isConnected) onEndClick else onTalkClick,
+                enabled = !isConnecting,
                 modifier = Modifier
-                    .size(188.dp)
                     .scale(pulse)
-                    .background(
-                        color = if (isConnected) SakhiePalette.HoneySoft else SakhiePalette.BotanicalSoft,
-                        shape = CircleShape,
-                    ),
-                contentAlignment = Alignment.Center,
+                    .height(64.dp)
+                    .semantics {
+                        contentDescription = if (isConnected) "End Call" else "Start voice conversation"
+                    },
+                shape = RoundedCornerShape(999.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (isConnected) SakhiePalette.AlertRed else SakhiePalette.Botanical,
+                    contentColor = Color.White,
+                    disabledContainerColor = SakhiePalette.Botanical,
+                    disabledContentColor = Color.White,
+                ),
             ) {
-                Button(
-                    onClick = if (isConnected) onEndClick else onTalkClick,
-                    enabled = !isConnecting,
-                    modifier = Modifier
-                        .size(148.dp)
-                        .semantics {
-                            contentDescription = if (isConnected) "End Call" else "Start voice conversation"
-                        },
-                    shape = CircleShape,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (isConnected) SakhiePalette.AlertRed else SakhiePalette.Botanical,
-                        contentColor = Color.White,
-                        disabledContainerColor = SakhiePalette.Botanical,
-                        disabledContentColor = Color.White,
-                    ),
-                ) {
-                    Text(
-                        text = when {
-                            isConnecting -> "Calling..."
-                            isConnected -> "End\nCall"
-                            caregiverName != null -> "Talk to\n$caregiverName"
-                            else -> "Tap to\nTalk"
-                        },
-                        color = Color.White,
-                        textAlign = TextAlign.Center,
-                        fontSize = 20.sp,
-                        lineHeight = 25.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
+                Text(
+                    text = when {
+                        isConnecting -> "Calling Maga..."
+                        isConnected -> "End Call"
+                        caregiverName != null -> "Talk to $caregiverName"
+                        else -> "Tap to Talk"
+                    },
+                    color = Color.White,
+                    textAlign = TextAlign.Center,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 24.dp),
+                )
             }
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(10.dp))
             Surface(
                 shape = RoundedCornerShape(999.dp),
                 color = SakhiePalette.SurfaceWarm,
