@@ -233,21 +233,121 @@ Verified physical test device: **iQOO Z9 5G — Model `I2302` / `I2302T`** (ADB 
 
 ## The engineering behind Sakhie
 
+### Live Cloud Architecture
+
+```mermaid
+flowchart TB
+  subgraph Phone["Maa's Android Phone (Kotlin + Compose)"]
+    UI["Warm Ivory UI\n(EN · KN · HI)"]
+    VSDK["Voqalize Android SDK\n0.1.0-beta.1 (WebRTC)"]
+    ALM["AlarmManager + goAsync() TTS\n(ReminderScheduler / Receiver)"]
+    GW["Action Gateway\n(YouTube · Uber · Bubble · Safe App Open)"]
+    NL["Opt-in NotificationListener\n(On-device OTP Redaction)"]
+  end
+
+  subgraph Voqalize["Voqalize Cloud Runtime"]
+    VRTC["WebRTC Media & Signaling\n(Cellular UDP · Barge-in)"]
+    STT["STT: audira-multi\n(en-IN · kn · hi)"]
+    TTS["TTS: aurivox-1/rohan\n(Selected Language)"]
+  end
+
+  subgraph BrainSvc["Sakhie Agent Brain · Render Docker\nhttps://communityx-d5hv.onrender.com"]
+    WS["Authenticated /brain WebSocket\n(voqalize-agent-sdk 0.18.0)"]
+    GUARD["Deterministic Safety First\n(Medication · Scam · OTP Redaction)"]
+    LLM["Groq Intent Router\n(openai/gpt-oss-20b)"]
+    STATE["Session State + Redis Store\n(IdleConfig 45s · try/finally SpeechEnd)"]
+  end
+
+  subgraph API["Sakhie FastAPI Backend · Render Docker\nhttps://communityx-2.onrender.com"]
+    FAST["REST + SSE Hub\n(Auth · Consent · Audit · CORS)"]
+    DB[("PostgreSQL 16\nAlembic 0001–0010")]
+    REDIS[("Redis 7\nOptional Shared State")]
+  end
+
+  subgraph Web["Family Dashboard · Vercel\nhttps://community-x-1kq6-indol.vercel.app"]
+    NEXT["Next.js 16 App Router\nOverview · Reminders · Memories · Chats · Activity · Safety"]
+  end
+
+  UI -->|"Tap Talk (Bearer Token)"| FAST
+  UI <--> VSDK
+  VSDK <--> VRTC
+  VRTC --> STT --> WS
+  WS --> GUARD --> LLM --> STATE
+  WS --> TTS --> VRTC
+  WS <-->|"Per-session sakhie_token"| FAST
+  FAST <--> DB
+  FAST <--> REDIS
+  FAST -->|"Live SSE Stream"| NEXT
+  NEXT -->|"HTTPS REST"| FAST
+  FAST -->|"Authorized Actions Poll"| GW
+  ALM -->|"Localized Voice + Notification"| UI
+  NL -->|"Redacted Text"| FAST
+```
+
+### Real-Time Voice & Action Pipeline
+
+```mermaid
+flowchart LR
+  S1["1. Maa speaks\n(Explicit tap)"] --> S2["2. Android SDK\n(Voqalize)"]
+  S2 --> S3["3. WebRTC session\n(Voqalize)"]
+  S3 --> S4["4. Speech to text\n(Voqalize)"]
+  S4 --> S5["5. Brain + LLM\n(Sakhie)"]
+  S5 --> S6["6. Safety check + 'yes'\n(Sakhie)"]
+  S6 --> S7["7. Action on phone/API\n(Sakhie)"]
+  S7 --> S8["8. Text to speech\n(Voqalize)"]
+  S8 --> S9["9. Maa hears reply\n(Selected lang)"]
+```
+
+| Stage | Owner | Implementation |
+|---|---|---|
+| `1. Maa speaks` | Sakhie (Android) | Starts only on explicit tap (main button or Quick Settings tile); no always-listening mic |
+| `2. Android SDK` | **Voqalize** | `voqalize-android-sdk:0.1.0-beta.1` handles mic capture, mute, and clean disconnect |
+| `3. WebRTC session` | **Voqalize** | Two-way WebRTC audio over cellular UDP with barge-in interruption |
+| `4. Speech to text` | **Voqalize** | `audira-multi` multilingual recognition (`en-IN`, `kn`, `hi`, `patience=7`) |
+| `5. Brain + LLM` | **Sakhie** | Self-hosted Python `voqalize-agent-sdk 0.18.0` + Groq `openai/gpt-oss-20b` router |
+| `6. Safety check + "yes"` | **Sakhie** | Deterministic medication, scam, OTP, and consent checks before any LLM reply or action |
+| `7. Action on phone/API` | **Sakhie** | FastAPI authorization + `activity_events` + Android Action Gateway allowlisted intents |
+| `8. Text to speech` | **Voqalize** | `aurivox-1/rohan` streamed back in Maa's chosen language (`SpeechStart` → `SpeechChunk` → `SpeechEnd`) |
+| `9. Maa hears reply` | Sakhie (Android) | Clear spoken response; turns persist to `conversation_turns` and emit live SSE updates |
+
+### Live Deployments
+
+| Service | Host | URL | Health / Entrypoint |
+|---|---|---|---|
+| **Family Web Dashboard** | Vercel | `https://community-x-1kq6-indol.vercel.app` | Next.js 16 App Router |
+| **FastAPI Backend (`sakhie-api`)** | Render Docker | `https://communityx-2.onrender.com` | `/health` (runs `alembic upgrade head`) |
+| **Agent Brain (`sakhie-agent-brain`)** | Render Docker | `https://communityx-d5hv.onrender.com` | `/health/live`, `/health/ready`, `/health/providers`, `wss://.../brain` |
+| **Mother Android App** | Physical Device | Installed APK (`com.sakhie.mother`) | Built with `-PSAKHIE_API_BASE_URL=https://communityx-2.onrender.com` |
+
+### Core Subsystem Pipelines
+
+| Subsystem | Pipeline & Safety Guarantees |
+|---|---|
+| **QR Pairing & Per-Session Token** | Son dashboard generates single-use QR → Android redeems via `POST /api/v1/pairing/redeem-qr` → stores `mother_token` + `api_base_url` → forwards `Authorization: Bearer` on `/api/v1/voice/start` → FastAPI passes `init.sakhie_token` to the Brain for that session (no manual env token copy-paste). |
+| **Medicine Reminders & Dosage Safety** | Optional prescription-confirmed fields (`medicine_name`, `prescribed_dosage`, `tablet_quantity`, `meal_timing`, `prescription_confirmed`). `GET /api/v1/reminders/medication-instructions` returns `confirmed` / `missing` / `conflicting` / `ambiguous`. Deterministic check runs **before** Groq so the LLM never guesses dosage. Strict separation of `reminder.delivered`, `reminder.acknowledged`, and `reminder.medicine_taken`. Android `ReminderScheduler` fires overdue reminders promptly; `ReminderAlarmReceiver` uses `goAsync()` + strong `TextToSpeech` ref in Maa's selected language. |
+| **Temple Travel & Manual Uber Fare Handoff** | State machine (`DESTINATION_REQUIRED` → `LOCATION_RESOLUTION` → `UBER_HANDOFF_WAITING_FARE` → `AWAITING_CONFIRMATION` → `UBER_HANDOFF_BOOKING` → `USER_REPORTED_BOOKED` / `CANCELLED`). Prefers `extract_explicit_fare_inr()` from Maa's exact spoken number over LLM guesses. All prompts localized in `en-IN` / `kn-IN` / `hi-IN`. Emits `activity_events` at every step; never claims provider-verified booking. |
+| **Long-Term Memory Pipeline** | Candidate extracted → `_normalize_memory_category()` maps variants to valid `MemoryCategory` literals → stored as `pending` → explicit verbal confirmation required → `confirmed` memory saved with audit event and honest duplicate/error replies. |
+| **Activity & Conversations** | `POST /api/v1/conversations/turns` emits `voice.conversation_started` + SSE `conversation.turn`; `actions_router.py` and `travel_router.py` emit `activity_events` for app opens, music playback, and Uber steps; `GET /conversations` matches `kn`/`hi`/`en` prefixes against `kn-IN`/`hi-IN`/`en-IN`. |
+| **Scam Protection & Financial Safety** | Opt-in `NotificationListenerService` with on-device OTP/account redaction (zero `READ_SMS`/`RECEIVE_SMS`), deterministic risk analysis, follow-up voice questions, and hard backend + Android blocks on automated PhonePe/GPay payments, PINs, or OTP entry. |
+
+### Technology Stack
+
 | Layer | Technologies Confirmed in Repo |
 |---|---|
 | **Mother Android App** | Kotlin, Jetpack Compose (`compose-bom:2024.12.01`), Material 3, Android SDK (`minSdk 26`, `targetSdk 36`), OkHttp `4.12.0`, ML Kit Code Scanner `16.1.0`, `AlarmManager`, `NotificationListenerService`, `AccessibilityService`, `TileService`, `TextToSpeech` |
 | **Voice Runtime & Brain** | Voqalize Android SDK `0.1.0-beta.1` (WebRTC), Voqalize Python Agents SDK `0.18.0` (Cortex), Python `3.12`, Groq (`openai/gpt-oss-20b`), `httpx 0.28.1` |
-| **Backend & Data** | FastAPI `0.115.6`, Uvicorn `0.34.0`, SQLAlchemy `2.0.36`, Alembic `1.14.0` (`0001`–`0008`), PostgreSQL 16 (`psycopg 3.2.3`), Redis 7 (`redis 5.2.1`), Server-Sent Events (SSE) |
-| **Family Dashboard** | Next.js `16.5.3`, React `19.3.1`, TypeScript `5`, Tailwind CSS `4.3.3`, `lucide-react`, `qrcode.react` |
-| **Infrastructure** | Docker Compose (`infrastructure/docker-compose.yml`) |
+| **Backend & Data** | FastAPI `0.115.6`, Uvicorn `0.34.0`, SQLAlchemy `2.0.36`, Alembic `1.14.0` (`0001`–`0010`), PostgreSQL 16 (`psycopg 3.2.3`), Redis 7 (`redis 5.2.1`), Server-Sent Events (SSE) |
+| **Family Dashboard** | Next.js `16.5.3`, React `19.3.1`, TypeScript `5`, Tailwind CSS `4.3.3`, `motion`, `lucide-react`, `qrcode.react` |
+| **Infrastructure** | Render Docker (`render.yaml`), Vercel (`apps/family-web`), Docker Compose (`infrastructure/docker-compose.yml`) |
 
 ### Key engineering challenges solved
 
 - **Voice reliability vs. reasoning separation**: keeping WebRTC transport, turn-taking, acknowledgements, and idle prompts inside Voqalize while running intent routing, safety rules, and backend calls in our self-hosted Brain.
 - **Per-session voice & STT tuning**: enforcing `tts.voice="aurivox-1/rohan"` and `stt.model="audira-multi"` (`["en-IN", "kn", "hi"]`, `patience=7`), plus phonetic `ISKCON` STT variants (`iskan`, `iskon`, `iscon`, `ಇಸ್ಕಾನ್`, `इस्कॉन`, `इस्कन`) so real speech errors don't break navigation.
-- **Session expiry & token safety**: DB-backed `AuthSession` tokens verified across Android polling, Brain requests, and dashboard routes.
+- **Cloud PostgreSQL URL normalization**: automatically normalizing Render's `postgres://` / `postgresql://` scheme to `postgresql+psycopg://` in `db.py` and `alembic/env.py`.
+- **Session expiry & token safety**: DB-backed `AuthSession` tokens forwarded per session across Android, Brain, and FastAPI without manual env-var pasting.
 - **Honest Uber handoff without API credentials**: persisting `user_reported` fare provenance separately from official API estimates (`UBER_SERVER_TOKEN`) and never marking self-reported outcomes as provider-verified `BOOKED`.
-- **Android background reality**: using `AlarmManager` + boot/timezone receivers for reminders, `FloatingBubbleService` for cross-app return, and `app.return_to_sakhie` so returning from Uber works even without AccessibilityService.
+- **Android background reality**: using `AlarmManager` + `goAsync()` TTS + boot/timezone receivers for reminders, `FloatingBubbleService` for cross-app return, and `app.return_to_sakhie` so returning from Uber works even without AccessibilityService.
 - **Privacy & policy-aligned scam checks**: opting into `NotificationListenerService` with on-device OTP/number redaction instead of invasive `READ_SMS`/`RECEIVE_SMS`.
 
 ---
