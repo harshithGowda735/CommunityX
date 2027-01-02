@@ -3,7 +3,6 @@
 import { useState } from "react";
 import { motion } from "motion/react";
 import {
-  Activity,
   Brain,
   Cpu,
   Gauge,
@@ -84,37 +83,8 @@ const liveMetrics = [
   { value: "1.21 s", label: "Agent ready", note: "from call start" },
 ] as const;
 
-const turnSteps = [
-  {
-    label: "1. Audio capture",
-    title: "Explicit tap to speak",
-    detail: "No always-listening mic. Audio starts on tap via the main circle button or Quick Settings tile.",
-  },
-  {
-    label: "2. Voqalize STT",
-    title: "Multilingual recognition",
-    detail: "audira-multi recognizes English, Kannada, Hindi, and natural code-switching with patience=7.",
-  },
-  {
-    label: "3. Brain context",
-    title: "Real state attached",
-    detail: "Reads active reminder, pending memory, active Uber handoff, and any open safety incident before routing.",
-  },
-  {
-    label: "4. Safety & policy",
-    title: "Deterministic guardrails first",
-    detail: "FastAPI validates consent, OTP redaction, allowlists, and hard blocks on UPI automation before any action executes.",
-  },
-  {
-    label: "5. Streaming reply",
-    title: "Urgent warning speaks first",
-    detail: "SpeechStart → incremental SpeechChunk(s) → guaranteed SpeechEnd() inside try/finally so turns never stall in silence.",
-  },
-] as const;
-
 export function VoqalizeSection() {
   const [selectedNode, setSelectedNode] = useState(2); // highlight Voqalize Runtime by default
-  const [activeStep, setActiveStep] = useState(0);
 
   return (
     <div className="space-y-8">
@@ -255,54 +225,6 @@ export function VoqalizeSection() {
         <p className="mt-3 text-[11px] text-[#687267]">
           Values captured directly from live Android logcat on physical device <code className="text-[#19231B]">10BE7C2JB4000E3</code>. Configured speech languages: <strong className="text-[#19231B]">English (en-IN), Kannada (kn), and Hindi (hi)</strong> via <code className="text-[#19231B]">audira-multi</code>.
         </p>
-      </div>
-
-      {/* INTERACTIVE UNDER THE HOOD TURN TIMELINE */}
-      <div className="rounded-[24px] border border-[#E5E6DC] bg-white p-6 md:p-8">
-        <div className="flex flex-col gap-2 md:flex-row md:items-end md:justify-between">
-          <div>
-            <p className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.14em] text-[#D9A441]">
-              <Activity size={13} />
-              Under the hood
-            </p>
-            <h3 className="mt-1 font-display text-2xl font-medium text-[#19231B] md:text-3xl">
-              Every conversation has an engineering story.
-            </h3>
-          </div>
-          <p className="text-xs text-[#687267]">Click any step to inspect how it works</p>
-        </div>
-
-        <div className="mt-6 flex flex-wrap gap-2">
-          {turnSteps.map((s, idx) => (
-            <button
-              key={s.label}
-              type="button"
-              onClick={() => setActiveStep(idx)}
-              className={`rounded-full px-4 py-2 text-xs font-semibold transition ${
-                activeStep === idx
-                  ? "bg-[#2F6B22] text-white"
-                  : "border border-[#E5E6DC] bg-[#F7F6F0] text-[#19231B] hover:border-[#7AC142]"
-              }`}
-            >
-              {s.label}
-            </button>
-          ))}
-        </div>
-
-        <motion.div
-          key={activeStep}
-          initial={{ opacity: 0, y: 8 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.25 }}
-          className="mt-5 rounded-2xl border border-[#E5E6DC] bg-[#F7F6F0] p-5"
-        >
-          <p className="font-display text-xl font-medium text-[#19231B]">
-            {turnSteps[activeStep].title}
-          </p>
-          <p className="mt-2 text-sm leading-relaxed text-[#687267]">
-            {turnSteps[activeStep].detail}
-          </p>
-        </motion.div>
       </div>
     </div>
   );
