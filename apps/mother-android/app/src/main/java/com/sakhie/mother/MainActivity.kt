@@ -133,9 +133,9 @@ class MainActivity : ComponentActivity() {
 
         voiceClient = VoqalizeClient(this, VoqalizeOptions())
         val avatarState = mutableStateOf(MagaAvatarState.IDLE)
-        // Preload Voqalize "rohan" avatar assets so Maga appears immediately on connect
+        // Preload default Voqalize avatar assets so the companion appears immediately on connect
         try {
-            AvatarView.preload(this, MAGA_AVATAR_CHARACTER)
+            AvatarView.preload(this, DEFAULT_AVATAR_CHARACTER)
         } catch (_: Exception) {
         }
 
@@ -793,7 +793,7 @@ class MainActivity : ComponentActivity() {
                 voiceClient.disconnect()
                 isConnected.value = false
                 try {
-                    AvatarView.preload(this@MainActivity, MAGA_AVATAR_CHARACTER)
+                    AvatarView.preload(this@MainActivity, DEFAULT_AVATAR_CHARACTER)
                 } catch (_: Exception) {
                 }
                 status.value = caregiverName?.let { "Call ended. Ready for $it" } ?: "Call ended."
@@ -906,7 +906,7 @@ private fun HomeScreen(
             ) {
                 Text(
                     text = when {
-                        isConnecting -> "Calling Maga..."
+                        isConnecting -> "Calling..."
                         isConnected -> "End Call"
                         caregiverName != null -> "Talk to $caregiverName"
                         else -> "Tap to Talk"

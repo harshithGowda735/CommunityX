@@ -1,9 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { Mic, Radio, ShieldCheck, Sparkles, Volume2 } from "lucide-react";
+import { ShieldCheck } from "lucide-react";
 
-type MagaPreviewProps = {
+type CompanionPreviewProps = {
   motherName: string | null;
   connectionStatus: "active" | "offline";
   lastSessionLanguage?: string | null;
@@ -13,6 +13,15 @@ type MagaPreviewProps = {
 };
 
 type DemoPreviewState = "idle" | "listening" | "thinking" | "speaking";
+
+const SWITCHABLE_CHARACTERS = [
+  { id: "rohan", label: "Rohan", voice: "aurivox-1/rohan" },
+  { id: "aditya", label: "Aditya", voice: "aurivox-1/aditya" },
+  { id: "karthik", label: "Karthik", voice: "aurivox-1/karthik" },
+  { id: "nikhil", label: "Nikhil", voice: "aurivox-1/nikhil" },
+  { id: "priya", label: "Priya", voice: "aurivox-1/priya" },
+  { id: "kavya", label: "Kavya", voice: "aurivox-1/kavya" },
+] as const;
 
 const PREVIEW_STATES: {
   id: DemoPreviewState;
@@ -61,53 +70,30 @@ export function MeetMagaCard({
   lastSessionStatus,
   transcriptAllowed,
   lastUpdatedText,
-}: MagaPreviewProps) {
+}: CompanionPreviewProps) {
   const [previewState, setPreviewState] = useState<DemoPreviewState>("idle");
+  const [selectedChar, setSelectedChar] = useState<string>("rohan");
   const isLive = connectionStatus === "active" && lastSessionStatus === "active";
   const activeMeta = PREVIEW_STATES.find((s) => s.id === previewState) || PREVIEW_STATES[0];
+  const currentChar =
+    SWITCHABLE_CHARACTERS.find((c) => c.id === selectedChar) || SWITCHABLE_CHARACTERS[0];
 
   return (
     <section className="rounded-3xl border border-[#E5E6DC] bg-[#FFFFFF] p-6 shadow-sm md:p-7">
       <div className="grid items-center gap-7 lg:grid-cols-[260px_1fr]">
-        {/* Mobile-phone-style Maga preview frame */}
+        {/* Mobile-phone-style clean companion preview frame (no pills overlaid on face) */}
         <div className="mx-auto w-[236px] rounded-[34px] border-[4px] border-[#19231B] bg-[#F7F6F0] p-2.5 shadow-[0_18px_40px_rgba(25,35,27,0.12)]">
           <div className="mx-auto mb-2 h-1.5 w-14 rounded-full bg-[#19231B]/20" />
           <div className="rounded-[24px] border border-[#E5E6DC] bg-[#FFFDF8] p-3.5 text-center">
-            <div className="mb-2.5 flex items-center justify-between text-[10px]">
-              <span className="font-semibold text-[#2F6B22]">Maga</span>
-              <span
-                className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-semibold ${
-                  isLive
-                    ? "bg-[#EAF2E4] text-[#2F6B22]"
-                    : "bg-[#F0EFE6] text-[#687267]"
-                }`}
-              >
-                <span
-                  className={`size-1.5 rounded-full ${
-                    isLive ? "bg-[#2F6B22]" : "bg-[#687267]"
-                  }`}
-                />
-                {isLive ? "Live session" : "Preview"}
-              </span>
-            </div>
-
             <div
               className={`relative mx-auto overflow-hidden rounded-2xl border-2 bg-[#F7F6F0] transition-colors ${activeMeta.ring}`}
             >
-              {/* Same consistent realistic Maga portrait used as Android offline/fallback identity */}
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src="/maga-avatar.jpg"
-                alt="Maga — Maa's AI companion"
+                alt={`${currentChar.label} — AI companion preview`}
                 className="aspect-[4/4.6] w-full object-cover object-top"
               />
-              <div className="absolute inset-x-2 bottom-2 flex items-center justify-center gap-1.5 rounded-full bg-[#19231B]/75 px-3 py-1 text-[10px] font-medium text-white backdrop-blur-sm">
-                {previewState === "listening" && <Mic size={11} className="text-[#7AC142]" />}
-                {previewState === "thinking" && <Sparkles size={11} className="text-[#D9A441]" />}
-                {previewState === "speaking" && <Volume2 size={11} className="text-[#7AC142]" />}
-                {previewState === "idle" && <Radio size={11} className="text-white/80" />}
-                <span>{isLive ? "Session connected" : activeMeta.label}</span>
-              </div>
             </div>
 
             <p className="mt-2.5 text-[11px] font-semibold text-[#19231B]">
@@ -121,30 +107,53 @@ export function MeetMagaCard({
           </div>
         </div>
 
-        {/* Right: Companion explanation & honest status */}
+        {/* Right: Switchable Voqalize characters & honest status */}
         <div className="space-y-4">
           <div>
             <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#D9A441]">
-              Voqalize Avatar · Character: rohan
+              Voqalize Avatar · Switchable characters
             </p>
             <h2 className="mt-1 font-display text-2xl font-medium text-[#19231B] md:text-3xl">
-              Meet Maga — Maa&apos;s AI Companion
+              Live Companion Preview
             </h2>
             <p className="mt-2 max-w-2xl text-sm leading-relaxed text-[#687267]">
-              On {motherName || "Maa"}&apos;s Android phone, Maga renders natively using{" "}
+              On {motherName || "Maa"}&apos;s Android phone, the companion renders natively using{" "}
               <code className="rounded bg-[#F0EFE6] px-1.5 py-0.5 text-xs text-[#19231B]">
                 com.voqalize:voqalize-avatar
               </code>{" "}
-              with voice{" "}
+              with matching voice{" "}
               <code className="rounded bg-[#F0EFE6] px-1.5 py-0.5 text-xs text-[#19231B]">
-                aurivox-1/rohan
+                {currentChar.voice}
               </code>
               . Mouth shapes (visemes) sync directly with Voqalize&apos;s real-time WebRTC audio —
               no separate video stream and no duplicate microphone.
             </p>
           </div>
 
-          {/* Interactive preview state selector (clearly labelled as UI preview) */}
+          {/* Switchable character picker */}
+          <div>
+            <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-[#687267]">
+              Supported Indian characters
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {SWITCHABLE_CHARACTERS.map((ch) => (
+                <button
+                  key={ch.id}
+                  type="button"
+                  onClick={() => setSelectedChar(ch.id)}
+                  className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
+                    selectedChar === ch.id
+                      ? "bg-[#2F6B22] text-white"
+                      : "border border-[#E5E6DC] bg-[#F7F6F0] text-[#19231B] hover:border-[#7AC142]"
+                  }`}
+                >
+                  {ch.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Interactive preview state selector */}
           <div>
             <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-[#687267]">
               Avatar state preview
@@ -157,7 +166,7 @@ export function MeetMagaCard({
                   onClick={() => setPreviewState(st.id)}
                   className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
                     previewState === st.id
-                      ? "bg-[#2F6B22] text-white"
+                      ? "bg-[#19231B] text-white"
                       : "border border-[#E5E6DC] bg-[#F7F6F0] text-[#19231B] hover:border-[#7AC142]"
                   }`}
                 >
@@ -168,7 +177,7 @@ export function MeetMagaCard({
             <p className="mt-2 text-xs text-[#687267]">{activeMeta.caption}</p>
           </div>
 
-          {/* Conversation / consent honesty box */}
+          {/* Session & consent honesty */}
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="rounded-2xl border border-[#E5E6DC] bg-[#F7F6F0] p-3.5 text-xs">
               <p className="font-semibold text-[#19231B]">Session state</p>

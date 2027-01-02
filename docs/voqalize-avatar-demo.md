@@ -31,19 +31,18 @@ Files:
 ## 4. Web Dashboard Integration
 
 Files:
-- `apps/family-web/src/components/MeetMagaCard.tsx` — **"Meet Maga — Maa's AI Companion"** phone-frame preview on `/dashboard` showing the same Maga visual identity, real `last_voice_session` language/status when connected, clearly labelled **Offline preview** when disconnected (never fabricates live conversations), consent boundary notice, and interactive Idle/Listening/Thinking/Speaking UI state preview (no second voice session).
+- `apps/family-web/src/components/MeetMagaCard.tsx` — **"Live Companion Preview"** phone-frame preview on `/dashboard` with switchable Voqalize Indian characters (`rohan`, `aditya`, `karthik`, `nikhil`, `priya`, `kavya`), real `last_voice_session` language/status when connected, clearly labelled **Offline preview** when disconnected (never fabricates live conversations), consent boundary notice, and interactive Idle/Listening/Thinking/Speaking UI state preview (no second voice session).
 - `apps/family-web/src/app/dashboard/page.tsx` — renders `<MeetMagaCard />` using real `DashboardSummary` data.
 
 ## 5. Demo Recording Script & Checklist
 
 1. Launch Sakhie on iQOO Z9 5G (`10BE7C2JB4000E3`) with **ಕನ್ನಡ (Kannada)** selected.
-2. Confirm Maga portrait shows in `Ready` / `Offline` state (preloaded).
-3. Tap **Talk to Harshith** and confirm status chip switches from `Loading…` to **`Live lip-sync`** once `AvatarView.onDrawing` fires.
-4. Say: **"Maga, hegiddiya?"** — verify avatar transitions `Listening` → `Thinking…` → `Speaking`.
-5. Confirm Maga responds in Kannada and mouth movement synchronizes with the actual audio output.
-6. Interrupt Maga mid-sentence with another question — verify `AgentInterrupted` stops speaking state and returns to `Listening`.
-7. Switch to **हिंदी (Hindi)** and **English** and repeat one short turn each.
-8. Open the Family Dashboard (`/dashboard`) and show **"Meet Maga — Maa's AI Companion"** alongside the live session status, reminders, memories, and conversations.
+2. Confirm the clean companion portrait shows with no overlay pills.
+3. Tap **Talk** and confirm live `AvatarView` loads with **`rohan`** (or any configured character).
+4. Say a greeting in Kannada — verify avatar responds with mouth movement synchronized to actual audio output.
+5. Interrupt mid-sentence with another question — verify `AgentInterrupted` stops speaking and returns to listening.
+6. Switch to **हिंदी (Hindi)** and **English** and repeat one short turn each.
+7. Open the Family Dashboard (`/dashboard`) and show **"Live Companion Preview"** with switchable Voqalize characters alongside real session status, reminders, memories, and conversations.
 
 ## 6. Known Limitations
 
