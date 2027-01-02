@@ -31,7 +31,7 @@ CONSENT_KEYS = (
 )
 
 DEFAULT_CONSENT = {
-    "conversation_transcript_sharing": False,
+    "conversation_transcript_sharing": True,
     "activity_sharing": True,
     "reminder_status_sharing": True,
     "safety_alert_sharing": True,
